@@ -6,9 +6,11 @@ from pydantic_settings import BaseSettings
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = Path(os.getenv("DATA_DIR", BASE_DIR / "data"))
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", DATA_DIR / "uploads"))
+PRIVATE_DOCS_DIR = Path(os.getenv("PRIVATE_DOCS_DIR", DATA_DIR / "private_docs"))
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+PRIVATE_DOCS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _parse_cors_origins() -> list[str]:
@@ -27,12 +29,13 @@ def _parse_cors_origins() -> list[str]:
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "AutoTracker (LubeLogger Style)"
-    VERSION: str = os.getenv("APP_VERSION", "3.7.3")
+    VERSION: str = os.getenv("APP_VERSION", "3.7.4")
     API_V1_STR: str = "/api/v1"
 
     # Paths
     DATA_DIR: Path = DATA_DIR
     UPLOAD_DIR: Path = UPLOAD_DIR
+    PRIVATE_DOCS_DIR: Path = PRIVATE_DOCS_DIR
 
     # Database
     DATABASE_URL: str = os.getenv(

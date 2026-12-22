@@ -9,6 +9,7 @@ import { ConsumableModal } from '../components/ConsumableModal';
 import { TyreRotationWidget } from '../components/TyreRotationWidget';
 import { TyreSwapModal } from '../components/TyreSwapModal';
 import { PublicShareModal } from '../components/PublicShareModal';
+import { DocumentAttachmentViewer, formatFileSize, isImageAttachment } from '../components/DocumentAttachmentViewer';
 import { StoreBadge } from '../components/StoreBadge';
 import { PartArticleBadge } from '../components/PartArticleBadge';
 import { calculateDailyMileage, getPredictiveDueDate } from '../utils/predictiveMaintenance';
@@ -96,6 +97,7 @@ import {
   FuelLog,
   MaintenancePlan,
   DocumentNote,
+  DocumentAttachment,
   VehicleAnalytics,
   TyreSet,
   TyreActivatePayload,
@@ -223,6 +225,7 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
   const [isRotationWidgetOpen, setIsRotationWidgetOpen] = useState<boolean>(false);
   const [swappingTyre, setSwappingTyre] = useState<TyreSet | null>(null);
   const [isSwapModalOpen, setIsSwapModalOpen] = useState(false);
+  const [viewingDocAttachment, setViewingDocAttachment] = useState<{ docId: number; attachment: DocumentAttachment } | null>(null);
 
   // Intercept physical / browser Back Button: returns to car hub instead of exiting the app
   useEffect(() => {
@@ -3619,6 +3622,29 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
                           </div>
                         )}
 
+                        {doc.attachments && doc.attachments.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {doc.attachments.map((att) => {
+                              const isImg = isImageAttachment(att);
+                              return (
+                                <button
+                                  key={att.id}
+                                  type="button"
+                                  onClick={() => setViewingDocAttachment({ docId: doc.id, attachment: att })}
+                                  className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-dark-800 hover:bg-brand-500/15 hover:text-brand-600 dark:hover:text-brand-400 border border-slate-200 dark:border-dark-700 hover:border-brand-500/40 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition max-w-full"
+                                  title={`Открыть: ${att.file_name}`}
+                                >
+                                  <span className="flex-shrink-0">{isImg ? '🖼' : '📄'}</span>
+                                  <span className="truncate max-w-[140px]">{att.file_name}</span>
+                                  <span className="text-[10px] font-mono text-slate-400 flex-shrink-0">
+                                    {formatFileSize(att.file_size)}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
                         <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-200 dark:border-dark-750/60">
                           {doc.price > 0 && (
                             <span className="font-mono text-brand-600 dark:text-brand-400 font-bold">
@@ -3741,6 +3767,15 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
           targetTyre={swappingTyre}
           vehicle={vehicle}
           onConfirm={handleConfirmTyreSwap}
+        />
+      )}
+
+      {viewingDocAttachment && (
+        <DocumentAttachmentViewer
+          isOpen={Boolean(viewingDocAttachment)}
+          onClose={() => setViewingDocAttachment(null)}
+          docId={viewingDocAttachment.docId}
+          attachment={viewingDocAttachment.attachment}
         />
       )}
 

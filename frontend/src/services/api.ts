@@ -4,6 +4,7 @@ import {
   FuelLog,
   MaintenancePlan,
   DocumentNote,
+  DocumentAttachment,
   VehicleAnalytics,
   TyreSet,
   TyreRotatePayload,
@@ -944,6 +945,53 @@ export const api = {
     return res.json();
   },
   uploadPhoto: (file: File) => api.uploadFile(file),
+
+  // Private Document Attachments (owner/admin only, stored outside public /uploads)
+  uploadDocumentAttachment: async (docId: number, file: File): Promise<DocumentAttachment> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const token = getAuthToken();
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(resolveApiUrl(`${API_BASE}/documents/${docId}/attachments`), {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Не удалось загрузить файл' }));
+      throw new Error(err.detail || 'Не удалось загрузить файл');
+    }
+    return res.json();
+  },
+
+  fetchDocumentAttachmentBlob: async (
+    docId: number,
+    attId: number,
+    download: boolean = false
+  ): Promise<{ blob: Blob; contentType: string }> => {
+    const token = getAuthToken();
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const qs = download ? '?download=true' : '';
+    const res = await fetch(
+      resolveApiUrl(`${API_BASE}/documents/${docId}/attachments/${attId}/file${qs}`),
+      { headers }
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Нет доступа к файлу или файл не найден' }));
+      throw new Error(err.detail || 'Ошибка получения файла');
+    }
+    const contentType = res.headers.get('content-type') || 'application/octet-stream';
+    const blob = await res.blob();
+    return { blob, contentType };
+  },
+
+  deleteDocumentAttachment: async (docId: number, attId: number): Promise<void> => {
+    await request<void>(`${API_BASE}/documents/${docId}/attachments/${attId}`, {
+      method: 'DELETE',
+    });
+  },
 
   // -------------------------------------------------------------
   // Backup & Export

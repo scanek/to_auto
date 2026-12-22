@@ -1,6 +1,16 @@
-from typing import Optional
+from typing import List, Optional
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class DocumentAttachmentResponse(BaseModel):
+    id: int
+    file_name: str
+    file_size: int = 0
+    content_type: Optional[str] = None
+    created_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
 
 class DocumentNoteBase(BaseModel):
     title: str
@@ -16,8 +26,10 @@ class DocumentNoteBase(BaseModel):
     file_url: Optional[str] = None
     notes: Optional[str] = None
 
+
 class DocumentNoteCreate(DocumentNoteBase):
     pass
+
 
 class DocumentNoteUpdate(BaseModel):
     title: Optional[str] = None
@@ -33,10 +45,12 @@ class DocumentNoteUpdate(BaseModel):
     file_url: Optional[str] = None
     notes: Optional[str] = None
 
+
 class DocumentNoteResponse(DocumentNoteBase):
     id: int
     vehicle_id: int
     created_at: datetime
     is_expired: bool = False
     days_until_expiration: Optional[int] = None
+    attachments: List[DocumentAttachmentResponse] = Field(default_factory=list)
     model_config = ConfigDict(from_attributes=True)

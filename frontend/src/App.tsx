@@ -517,14 +517,13 @@ export function App() {
     setIsDocModalOpen(true);
   };
 
-  const handleSaveDocument = async (data: Partial<DocumentNote>) => {
+  const handleSaveDocument = async (data: Partial<DocumentNote>): Promise<DocumentNote | void> => {
     if (!selectedVehicle) return;
-    if (editingDoc) {
-      await api.updateDocument(editingDoc.id, data);
-    } else {
-      await api.createDocument(selectedVehicle.id, data);
-    }
+    const saved = editingDoc
+      ? await api.updateDocument(editingDoc.id, data)
+      : await api.createDocument(selectedVehicle.id, data);
     await loadVehicles();
+    return saved;
   };
 
   const handleImportSuccess = async (newVehicleId: number) => {
@@ -818,6 +817,7 @@ export function App() {
             isOpen={isDocModalOpen}
             onClose={() => setIsDocModalOpen(false)}
             onSave={handleSaveDocument}
+            onAttachmentsChanged={loadVehicles}
             doc={editingDoc}
             vehicle={selectedVehicle}
           />

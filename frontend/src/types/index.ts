@@ -247,6 +247,14 @@ export interface TyreSet {
   updated_at?: string;
 }
 
+export interface DocumentAttachment {
+  id: number;
+  file_name: string;
+  file_size: number;
+  content_type?: string;
+  created_at: string;
+}
+
 export interface DocumentNote {
   id: number;
   vehicle_id: number;
@@ -265,6 +273,7 @@ export interface DocumentNote {
   created_at: string;
   is_expired?: boolean;
   days_until_expiration?: number | null;
+  attachments?: DocumentAttachment[];
 }
 
 export interface CategoryCost {

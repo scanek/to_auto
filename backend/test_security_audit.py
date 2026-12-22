@@ -207,6 +207,98 @@ async def _run_all_security_checks():
         req = Request(scope)
         assert get_client_ip(req) == "10.20.30.40"
 
+        # ------------------------------------------------------------------
+        # A-05: Private document attachments (owner-only, outside /uploads)
+        # ------------------------------------------------------------------
+        r_admin_login = await ac.post(
+            "/api/v1/auth/login",
+            json={"username": "admin1", "password": "strongpassword1"},
+        )
+        admin_token = r_admin_login.json()["access_token"]
+
+        # Create a public vehicle owned by tester_sec
+        r_veh = await ac.post(
+            "/api/v1/vehicles",
+            headers={"Authorization": f"Bearer {rotated_token}"},
+            json={"make": "Test", "model": "DocCar", "is_public": True},
+        )
+        assert r_veh.status_code == 201, r_veh.text
+        doc_veh_id = r_veh.json()["id"]
+
+        r_doc = await ac.post(
+            f"/api/v1/documents?vehicle_id={doc_veh_id}",
+            headers={"Authorization": f"Bearer {rotated_token}"},
+            json={"title": "ОСАГО", "doc_type": "insurance"},
+        )
+        assert r_doc.status_code == 201, r_doc.text
+        doc_id = r_doc.json()["id"]
+
+        # Upload a valid PDF attachment
+        pdf_bytes = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+        r_up = await ac.post(
+            f"/api/v1/documents/{doc_id}/attachments",
+            headers={"Authorization": f"Bearer {rotated_token}"},
+            files={"file": ("osago_2026.pdf", io.BytesIO(pdf_bytes), "application/pdf")},
+        )
+        assert r_up.status_code == 201, r_up.text
+        att_id = r_up.json()["id"]
+
+        # Invalid extension must be rejected
+        r_bad_ext = await ac.post(
+            f"/api/v1/documents/{doc_id}/attachments",
+            headers={"Authorization": f"Bearer {rotated_token}"},
+            files={"file": ("evil.html", io.BytesIO(b"<script>1</script>"), "text/html")},
+        )
+        assert r_bad_ext.status_code == 400
+
+        # Public anonymous viewer sees document metadata WITHOUT private attachments
+        r_pub_docs = await ac.get(f"/api/v1/documents?vehicle_id={doc_veh_id}")
+        assert r_pub_docs.status_code == 200
+        assert r_pub_docs.json()[0]["attachments"] == []
+
+        # Anonymous download MUST fail with 401
+        r_anon_dl = await ac.get(f"/api/v1/documents/{doc_id}/attachments/{att_id}/file")
+        assert r_anon_dl.status_code == 401
+
+        # Owner download succeeds with nosniff + private cache header
+        r_own_dl = await ac.get(
+            f"/api/v1/documents/{doc_id}/attachments/{att_id}/file",
+            headers={"Authorization": f"Bearer {rotated_token}"},
+        )
+        assert r_own_dl.status_code == 200
+        assert r_own_dl.headers.get("x-content-type-options") == "nosniff"
+        assert "private" in (r_own_dl.headers.get("cache-control") or "")
+        assert r_own_dl.content == pdf_bytes
+
+        # File must NOT be placed in public /uploads
+        assert not list(upload_dir.glob("doc_*"))
+
+        # Another non-admin user cannot download or delete
+        r_other = await ac.post(
+            "/api/v1/auth/register",
+            json={"username": "stranger_sec", "password": "strangerpassword1"},
+        )
+        stranger_token = r_other.json()["access_token"]
+        r_stranger_dl = await ac.get(
+            f"/api/v1/documents/{doc_id}/attachments/{att_id}/file",
+            headers={"Authorization": f"Bearer {stranger_token}"},
+        )
+        assert r_stranger_dl.status_code == 403
+
+        # Admin can read
+        r_adm_dl = await ac.get(
+            f"/api/v1/documents/{doc_id}/attachments/{att_id}/file",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert r_adm_dl.status_code == 200
+
+        # Owner deletes attachment cleanly
+        r_del_att = await ac.delete(
+            f"/api/v1/documents/{doc_id}/attachments/{att_id}",
+            headers={"Authorization": f"Bearer {rotated_token}"},
+        )
+        assert r_del_att.status_code == 204
+
 
 def test_security_audit():
     asyncio.run(_run_all_security_checks())
