@@ -9,23 +9,23 @@ export default {
     extend: {
       colors: {
         dark: {
-          950: '#050811',
-          900: '#090d16',
-          850: '#0f1626',
-          800: '#131b2e',
-          750: '#1a243b',
-          700: '#27354f',
-          650: '#334155',
+          950: 'rgb(var(--c-dark-950) / <alpha-value>)',
+          900: 'rgb(var(--c-dark-900) / <alpha-value>)',
+          850: 'rgb(var(--c-dark-850) / <alpha-value>)',
+          800: 'rgb(var(--c-dark-800) / <alpha-value>)',
+          750: 'rgb(var(--c-dark-750) / <alpha-value>)',
+          700: 'rgb(var(--c-dark-700) / <alpha-value>)',
+          650: 'rgb(var(--c-dark-650) / <alpha-value>)',
         },
         brand: {
-          50: '#f0f9ff',
-          100: '#e0f2fe',
-          200: '#bae6fd',
-          300: '#7dd3fc',
-          400: '#38bdf8',
-          500: '#0ea5e9',
-          600: '#0284c7',
-          700: '#0369a1',
+          50: 'rgb(var(--c-brand-50) / <alpha-value>)',
+          100: 'rgb(var(--c-brand-100) / <alpha-value>)',
+          200: 'rgb(var(--c-brand-200) / <alpha-value>)',
+          300: 'rgb(var(--c-brand-300) / <alpha-value>)',
+          400: 'rgb(var(--c-brand-400) / <alpha-value>)',
+          500: 'rgb(var(--c-brand-500) / <alpha-value>)',
+          600: 'rgb(var(--c-brand-600) / <alpha-value>)',
+          700: 'rgb(var(--c-brand-700) / <alpha-value>)',
         }
       }
     },

@@ -108,6 +108,7 @@ import { ProgressBar } from '../components/ProgressBar';
 import { VehicleToolsModal } from '../components/VehicleToolsModal';
 import TireIcon from '../components/TireIcon';
 import { getConsumableItemIcon } from '../utils/consumableIcons';
+import { AppearancePrefs, DEFAULT_TAB_ORDER } from '../utils/appearance';
 
 interface VehicleDetailsProps {
   vehicle: Vehicle;
@@ -121,6 +122,7 @@ interface VehicleDetailsProps {
   onOpenReminderModal: (plan?: MaintenancePlan) => void;
   onOpenDocModal: (doc?: DocumentNote) => void;
   onOpenTyreModal: (tyre?: TyreSet) => void;
+  appearance?: AppearancePrefs;
 }
 
 export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
@@ -135,6 +137,7 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
   onOpenReminderModal,
   onOpenDocModal,
   onOpenTyreModal,
+  appearance,
 }) => {
   const [activeTab, setActiveTab] = useState<
     'service' | 'repairs' | 'upgrades' | 'fuel' | 'reminders' | 'analytics' | 'specs' | 'tyres' | 'documents' | 'wiki'
@@ -629,9 +632,18 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
     { id: 'wiki', label: 'База знаний', shortLabel: 'Wiki', icon: BookOpen },
   ];
 
+  const effectiveTabOrder = appearance?.tabOrder?.length ? appearance.tabOrder : DEFAULT_TAB_ORDER;
+  const desktopLayout = appearance?.desktopLayout || 'top';
+  const mobileLayout = appearance?.mobileLayout || 'grid';
+
   const navTabs = useMemo(() => {
-    return allNavTabs.filter((tab) => enabledTabsList.includes(tab.id));
-  }, [allNavTabs, enabledTabsList]);
+    const filtered = allNavTabs.filter((tab) => enabledTabsList.includes(tab.id));
+    return [...filtered].sort((a, b) => {
+      const ia = effectiveTabOrder.indexOf(a.id as any);
+      const ib = effectiveTabOrder.indexOf(b.id as any);
+      return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+    });
+  }, [allNavTabs, enabledTabsList, effectiveTabOrder]);
 
   // If currently active tab was hidden by user settings, fallback to first visible tab
   useEffect(() => {
@@ -1438,8 +1450,8 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
         </div>
       </div>
 
-      {/* Modern Dynamic Segmented Tab Bar (Adaptive Capsule Design) - Desktop Only */}
-      <div className="hidden md:flex flex-wrap sm:flex-nowrap items-stretch gap-1 sm:gap-1.5 p-1.5 bg-slate-100/90 dark:bg-dark-900/90 backdrop-blur-xl border border-slate-200/80 dark:border-white/[0.06] rounded-2xl shadow-inner">
+      {/* Modern Dynamic Segmented Tab Bar (Adaptive Capsule Design) - Desktop Only (Top layout) */}
+      <div className={`${desktopLayout === 'sidebar' ? 'hidden' : 'hidden md:flex'} flex-wrap sm:flex-nowrap items-stretch gap-1 sm:gap-1.5 p-1.5 bg-slate-100/90 dark:bg-dark-900/90 backdrop-blur-xl border border-slate-200/80 dark:border-white/[0.06] rounded-2xl shadow-inner`}>
         {navTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id || (tab.id === 'service' && ['service', 'repairs', 'upgrades'].includes(activeTab));
@@ -1729,192 +1741,168 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
             </div>
           )}
 
-          {/* 5. Mobile App Hub Grid (8 Clear, Large Touch Cards) */}
+          {/* 5. Mobile App Hub (respects tabOrder, enabled_tabs, and grid/list layout) */}
           <div className="space-y-2">
             <div className="text-[11px] uppercase font-black text-slate-400 tracking-wider px-1">
               Разделы автомобиля
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              {/* Tile 1: ТО и ремонты */}
-              <button
-                type="button"
-                onClick={() => handleOpenMobileSection('service')}
-                className="p-3.5 rounded-2xl bg-white dark:bg-dark-850/90 border border-slate-200/80 dark:border-white/[0.08] shadow-xs text-left space-y-2 active:scale-95 transition-all group"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-brand-600 to-sky-500 text-white flex items-center justify-center shadow-md shadow-brand-500/25 group-hover:scale-110 transition-transform flex-shrink-0">
-                    <Wrench className="w-5 h-5 stroke-[2.2]" />
-                  </div>
-                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-dark-800 text-slate-600 dark:text-slate-300">
-                    {serviceRecords.length}
-                  </span>
-                </div>
-                <div>
-                  <div className="text-xs font-black text-slate-900 dark:text-white">ТО и работы</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    История обслуживания
-                  </div>
-                </div>
-              </button>
+            {(() => {
+              const tileConfigs = [
+                {
+                  id: 'service',
+                  title: 'ТО и работы',
+                  subtitle: 'История обслуживания',
+                  badge: String(serviceRecords.length),
+                  badgeAlert: false,
+                  gradient: 'from-brand-600 to-brand-500 shadow-brand-500/25',
+                  icon: Wrench,
+                },
+                {
+                  id: 'fuel',
+                  title: 'Заправки',
+                  subtitle: 'Топливо и расход',
+                  badge: String(fuelLogs.length),
+                  badgeAlert: false,
+                  gradient: 'from-emerald-600 to-teal-500 shadow-emerald-500/25',
+                  icon: Fuel,
+                },
+                {
+                  id: 'reminders',
+                  title: 'Регламент ТО',
+                  subtitle: 'Планы и напоминания',
+                  badge: String(reminders.length),
+                  badgeAlert: reminders.some((r) => r.status === 'overdue'),
+                  gradient: 'from-amber-500 to-orange-500 shadow-amber-500/25',
+                  icon: CalendarClock,
+                },
+                {
+                  id: 'tyres',
+                  title: 'Шины & Колёса',
+                  subtitle: 'Сезоны, TPMS, износ',
+                  badge: String(tyres.length),
+                  badgeAlert: false,
+                  gradient: 'from-sky-500 to-cyan-500 shadow-sky-500/25',
+                  icon: TireIcon,
+                },
+                {
+                  id: 'specs',
+                  title: 'Расходники & ТО',
+                  subtitle: 'Артикулы, фильтры, масло',
+                  badge: String(consumables.length),
+                  badgeAlert: false,
+                  gradient: 'from-purple-600 to-violet-500 shadow-purple-500/25',
+                  icon: Package,
+                },
+                {
+                  id: 'analytics',
+                  title: 'Аналитика',
+                  subtitle: `${Math.round(analytics?.total_spend || 0).toLocaleString('ru-RU')} ${vehicle.currency || '₽'}`,
+                  badge: vehicle.currency || '₽',
+                  badgeAlert: false,
+                  gradient: 'from-indigo-600 to-blue-500 shadow-indigo-500/25',
+                  icon: BarChart3,
+                },
+                {
+                  id: 'documents',
+                  title: 'Документы',
+                  subtitle: 'ОСАГО, КАСКО, чеки',
+                  badge: String(documents.length),
+                  badgeAlert: false,
+                  gradient: 'from-rose-500 to-pink-500 shadow-rose-500/25',
+                  icon: FileText,
+                },
+                {
+                  id: 'wiki',
+                  title: 'База знаний',
+                  subtitle: 'Мануалы и регламент',
+                  badge: 'Wiki',
+                  badgeAlert: false,
+                  gradient: 'from-teal-600 to-emerald-500 shadow-teal-500/25',
+                  icon: BookOpen,
+                },
+              ];
 
-              {/* Tile 2: Заправки */}
-              <button
-                type="button"
-                onClick={() => handleOpenMobileSection('fuel')}
-                className="p-3.5 rounded-2xl bg-white dark:bg-dark-850/90 border border-slate-200/80 dark:border-white/[0.08] shadow-xs text-left space-y-2 active:scale-95 transition-all group"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-md shadow-emerald-500/25 group-hover:scale-110 transition-transform flex-shrink-0">
-                    <Fuel className="w-5 h-5 stroke-[2.2]" />
-                  </div>
-                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-dark-800 text-slate-600 dark:text-slate-300">
-                    {fuelLogs.length}
-                  </span>
-                </div>
-                <div>
-                  <div className="text-xs font-black text-slate-900 dark:text-white">Заправки</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    Топливо и расход
-                  </div>
-                </div>
-              </button>
+              const orderedTiles = tileConfigs
+                .filter((tile) => enabledTabsList.includes(tile.id))
+                .sort((a, b) => {
+                  const ia = effectiveTabOrder.indexOf(a.id as any);
+                  const ib = effectiveTabOrder.indexOf(b.id as any);
+                  return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+                });
 
-              {/* Tile 3: Регламент ТО */}
-              <button
-                type="button"
-                onClick={() => handleOpenMobileSection('reminders')}
-                className="p-3.5 rounded-2xl bg-white dark:bg-dark-850/90 border border-slate-200/80 dark:border-white/[0.08] shadow-xs text-left space-y-2 active:scale-95 transition-all group"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white flex items-center justify-center shadow-md shadow-amber-500/25 group-hover:scale-110 transition-transform flex-shrink-0">
-                    <CalendarClock className="w-5 h-5 stroke-[2.2]" />
+              if (mobileLayout === 'list') {
+                return (
+                  <div className="rounded-2xl bg-white dark:bg-dark-850/90 border border-slate-200/80 dark:border-white/[0.08] shadow-xs overflow-hidden divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+                    {orderedTiles.map((tile) => {
+                      const TileIcon = tile.icon;
+                      return (
+                        <button
+                          key={tile.id}
+                          type="button"
+                          onClick={() => handleOpenMobileSection(tile.id as any)}
+                          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-dark-800/70 active:bg-slate-100 dark:active:bg-dark-800 transition-colors"
+                        >
+                          <div className="flex items-center space-x-3 min-w-0">
+                            <div className={`w-9 h-9 rounded-xl bg-gradient-to-tr ${tile.gradient} text-white flex items-center justify-center shadow-sm flex-shrink-0`}>
+                              <TileIcon className="w-4 h-4 stroke-[2.2]" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-black text-slate-900 dark:text-white truncate">{tile.title}</div>
+                              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">{tile.subtitle}</div>
+                            </div>
+                          </div>
+                          <div className="flex items-center space-x-2 flex-shrink-0">
+                            <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
+                              tile.badgeAlert
+                                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                : 'bg-slate-100 dark:bg-dark-800 text-slate-600 dark:text-slate-300'
+                            }`}>
+                              {tile.badge}
+                            </span>
+                            <span className="text-slate-400 text-base leading-none">›</span>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
-                  <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
-                    reminders.some(r => r.status === 'overdue')
-                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                      : 'bg-slate-100 dark:bg-dark-800 text-slate-600 dark:text-slate-300'
-                  }`}>
-                    {reminders.length}
-                  </span>
-                </div>
-                <div>
-                  <div className="text-xs font-black text-slate-900 dark:text-white">Регламент ТО</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    Планы и напоминания
-                  </div>
-                </div>
-              </button>
+                );
+              }
 
-              {/* Tile 4: Шины и колёса */}
-              <button
-                type="button"
-                onClick={() => handleOpenMobileSection('tyres')}
-                className="p-3.5 rounded-2xl bg-white dark:bg-dark-850/90 border border-slate-200/80 dark:border-white/[0.08] shadow-xs text-left space-y-2 active:scale-95 transition-all group"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-sky-500 to-cyan-500 text-white flex items-center justify-center shadow-md shadow-sky-500/25 group-hover:scale-110 transition-transform flex-shrink-0">
-                    <TireIcon className="w-5 h-5 stroke-[2.2]" />
-                  </div>
-                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-dark-800 text-slate-600 dark:text-slate-300">
-                    {tyres.length}
-                  </span>
+              return (
+                <div className="grid grid-cols-2 gap-2.5">
+                  {orderedTiles.map((tile) => {
+                    const TileIcon = tile.icon;
+                    return (
+                      <button
+                        key={tile.id}
+                        type="button"
+                        onClick={() => handleOpenMobileSection(tile.id as any)}
+                        className="p-3.5 rounded-2xl bg-white dark:bg-dark-850/90 border border-slate-200/80 dark:border-white/[0.08] shadow-xs text-left space-y-2 active:scale-95 transition-all group"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className={`w-10 h-10 rounded-2xl bg-gradient-to-tr ${tile.gradient} text-white flex items-center justify-center shadow-md group-hover:scale-110 transition-transform flex-shrink-0`}>
+                            <TileIcon className="w-5 h-5 stroke-[2.2]" />
+                          </div>
+                          <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
+                            tile.badgeAlert
+                              ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                              : 'bg-slate-100 dark:bg-dark-800 text-slate-600 dark:text-slate-300'
+                          }`}>
+                            {tile.badge}
+                          </span>
+                        </div>
+                        <div>
+                          <div className="text-xs font-black text-slate-900 dark:text-white">{tile.title}</div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                            {tile.subtitle}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
-                <div>
-                  <div className="text-xs font-black text-slate-900 dark:text-white">Шины & Колёса</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    Сезоны, TPMS, износ
-                  </div>
-                </div>
-              </button>
-
-              {/* Tile 5: Расходники & Запчасти */}
-              <button
-                type="button"
-                onClick={() => handleOpenMobileSection('specs')}
-                className="p-3.5 rounded-2xl bg-white dark:bg-dark-850/90 border border-slate-200/80 dark:border-white/[0.08] shadow-xs text-left space-y-2 active:scale-95 transition-all group"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 to-violet-500 text-white flex items-center justify-center shadow-md shadow-purple-500/25 group-hover:scale-110 transition-transform flex-shrink-0">
-                    <Package className="w-5 h-5 stroke-[2.2]" />
-                  </div>
-                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-dark-800 text-slate-600 dark:text-slate-300">
-                    {consumables.length}
-                  </span>
-                </div>
-                <div>
-                  <div className="text-xs font-black text-slate-900 dark:text-white">Расходники & ТО</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    Артикулы, фильтры, масло
-                  </div>
-                </div>
-              </button>
-
-              {/* Tile 6: Аналитика и расходы */}
-              <button
-                type="button"
-                onClick={() => handleOpenMobileSection('analytics')}
-                className="p-3.5 rounded-2xl bg-white dark:bg-dark-850/90 border border-slate-200/80 dark:border-white/[0.08] shadow-xs text-left space-y-2 active:scale-95 transition-all group"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 to-blue-500 text-white flex items-center justify-center shadow-md shadow-indigo-500/25 group-hover:scale-110 transition-transform flex-shrink-0">
-                    <BarChart3 className="w-5 h-5 stroke-[2.2]" />
-                  </div>
-                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-dark-800 text-slate-600 dark:text-slate-300">
-                    {vehicle.currency || '₽'}
-                  </span>
-                </div>
-                <div>
-                  <div className="text-xs font-black text-slate-900 dark:text-white">Аналитика</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    {Math.round(analytics?.total_spend || 0).toLocaleString('ru-RU')} {vehicle.currency || '₽'}
-                  </div>
-                </div>
-              </button>
-
-              {/* Tile 7: Документы и полисы */}
-              <button
-                type="button"
-                onClick={() => handleOpenMobileSection('documents')}
-                className="p-3.5 rounded-2xl bg-white dark:bg-dark-850/90 border border-slate-200/80 dark:border-white/[0.08] shadow-xs text-left space-y-2 active:scale-95 transition-all group"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-rose-500 to-pink-500 text-white flex items-center justify-center shadow-md shadow-rose-500/25 group-hover:scale-110 transition-transform flex-shrink-0">
-                    <FileText className="w-5 h-5 stroke-[2.2]" />
-                  </div>
-                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-dark-800 text-slate-600 dark:text-slate-300">
-                    {documents.length}
-                  </span>
-                </div>
-                <div>
-                  <div className="text-xs font-black text-slate-900 dark:text-white">Документы</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    ОСАГО, КАСКО, чеки
-                  </div>
-                </div>
-              </button>
-
-              {/* Tile 8: База знаний / Wiki */}
-              <button
-                type="button"
-                onClick={() => handleOpenMobileSection('wiki')}
-                className="p-3.5 rounded-2xl bg-white dark:bg-dark-850/90 border border-slate-200/80 dark:border-white/[0.08] shadow-xs text-left space-y-2 active:scale-95 transition-all group"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-teal-600 to-emerald-500 text-white flex items-center justify-center shadow-md shadow-teal-500/25 group-hover:scale-110 transition-transform flex-shrink-0">
-                    <BookOpen className="w-5 h-5 stroke-[2.2]" />
-                  </div>
-                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-dark-800 text-slate-600 dark:text-slate-300">
-                    Wiki
-                  </span>
-                </div>
-                <div>
-                  <div className="text-xs font-black text-slate-900 dark:text-white">База знаний</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    Мануалы и регламент
-                  </div>
-                </div>
-              </button>
-            </div>
+              );
+            })()}
           </div>
 
           {/* 6. Recent Activity (Timeline Preview) */}
@@ -1976,8 +1964,40 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
         </div>
       )}
 
-      {/* Tab Content */}
-      <div className={`space-y-4 ${mobileSection === 'dashboard' ? 'hidden md:block' : 'block'}`}>
+      {/* Tab Content (with optional Desktop Sidebar layout) */}
+      <div className={`${desktopLayout === 'sidebar' ? 'md:grid md:grid-cols-[220px_minmax(0,1fr)] md:gap-5 md:items-start' : ''} ${mobileSection === 'dashboard' ? 'hidden md:block' : 'block'}`}>
+        {desktopLayout === 'sidebar' && (
+          <aside className="hidden md:block sticky top-4 bg-white dark:bg-dark-850/95 border border-slate-200/80 dark:border-white/[0.08] rounded-2xl p-2.5 shadow-sm space-y-1">
+            <div className="px-2.5 pt-1 pb-2 mb-1 border-b border-slate-200/70 dark:border-white/[0.06] text-[10px] font-black uppercase tracking-wider text-slate-400">
+              Разделы
+            </div>
+            {navTabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id || (tab.id === 'service' && ['service', 'repairs', 'upgrades'].includes(activeTab));
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id as any)}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
+                    isActive
+                      ? 'bg-brand-500/15 text-brand-600 dark:text-brand-400 border border-brand-500/30'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-dark-800 border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center space-x-2 min-w-0">
+                    <Icon className="w-4 h-4 flex-shrink-0" />
+                    <span className="truncate">{tab.label}</span>
+                  </span>
+                  {typeof tab.count === 'number' && (
+                    <span className="text-[10px] font-mono opacity-75 flex-shrink-0">{tab.count}</span>
+                  )}
+                </button>
+              );
+            })}
+          </aside>
+        )}
+        <div className="space-y-4 min-w-0">
         {/* Service / Repairs / Upgrades Combined Tab */}
         {['service', 'repairs', 'upgrades'].includes(activeTab) && (
           <div className="space-y-3.5">
@@ -3636,6 +3656,7 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
             />
           </Suspense>
         )}
+        </div>
       </div>
 
       {/* Quick Mileage Update Modal */}

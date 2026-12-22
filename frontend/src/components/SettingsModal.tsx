@@ -40,6 +40,7 @@ import {
 import { User, AdminUser, Vehicle, TelegramBotConfig, TrafficStats } from '../types';
 import { api, removeAuthToken, setAuthToken } from '../services/api';
 import { localDB } from '../services/localDatabase';
+import { AppearancePrefs, DEFAULT_TAB_ORDER, TAB_META, THEME_SKINS, VehicleTabId } from '../utils/appearance';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -47,6 +48,8 @@ interface SettingsModalProps {
   currentUser: User | null;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
+  appearance?: AppearancePrefs;
+  onUpdateAppearance?: (patch: Partial<AppearancePrefs>) => void;
   isNotificationsEnabled: boolean;
   onOpenNotificationModal: () => void;
   onOpenImportModal: () => void;
@@ -66,6 +69,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   currentUser,
   theme,
   onToggleTheme,
+  appearance,
+  onUpdateAppearance,
   isNotificationsEnabled,
   onOpenNotificationModal,
   onOpenImportModal,
@@ -410,6 +415,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } finally {
       setIsSavingAnnouncement(false);
     }
+  };
+
+  const moveAppearanceTab = (index: number, delta: number) => {
+    if (!appearance || !onUpdateAppearance) return;
+    const nextIdx = index + delta;
+    if (nextIdx < 0 || nextIdx >= appearance.tabOrder.length) return;
+    const copy = [...appearance.tabOrder];
+    const tmp = copy[index];
+    copy[index] = copy[nextIdx];
+    copy[nextIdx] = tmp;
+    onUpdateAppearance({ tabOrder: copy });
   };
 
   if (!isOpen) return null;
@@ -787,23 +803,187 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Интерфейс и приложение
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    onClick={onToggleTheme}
-                    className="p-3.5 rounded-2xl border border-slate-200 dark:border-dark-750 bg-slate-50/60 dark:bg-dark-800/60 hover:bg-slate-100 dark:hover:bg-dark-800 transition flex items-center justify-between"
-                  >
-                    <div className="flex items-center space-x-3">
-                      <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center flex-shrink-0">
-                        {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+                  {appearance && onUpdateAppearance ? (
+                    <div className="sm:col-span-2 p-3.5 rounded-2xl border border-slate-200 dark:border-dark-750 bg-slate-50/60 dark:bg-dark-800/60 space-y-3.5">
+                      {/* Skins grid */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-900 dark:text-white">
+                            Тема оформления (скин)
+                          </span>
+                          <span className="text-[10.5px] font-semibold text-slate-500">
+                            {THEME_SKINS.find((s) => s.id === appearance.skin)?.name}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                          {THEME_SKINS.map((skin) => {
+                            const isSelected = appearance.skin === skin.id;
+                            return (
+                              <button
+                                key={skin.id}
+                                type="button"
+                                onClick={() => onUpdateAppearance({ skin: skin.id })}
+                                className={`flex items-center gap-2 p-2 rounded-xl border text-left transition active:scale-95 ${
+                                  isSelected
+                                    ? 'border-brand-500 bg-brand-500/10 ring-1 ring-brand-500/40'
+                                    : 'border-slate-200 dark:border-dark-700 bg-white dark:bg-dark-900/70 hover:border-slate-300 dark:hover:border-dark-650'
+                                }`}
+                              >
+                                <span
+                                  className="w-6 h-6 rounded-lg flex-shrink-0 border border-black/15"
+                                  style={{
+                                    background: `linear-gradient(135deg, ${skin.previewBg} 50%, ${skin.previewAccent} 50%)`,
+                                  }}
+                                />
+                                <span className="min-w-0">
+                                  <span className="block text-[11px] font-bold text-slate-900 dark:text-white truncate">
+                                    {skin.name}
+                                  </span>
+                                  <span className="block text-[9.5px] text-slate-500 truncate">
+                                    {skin.subtitle}
+                                  </span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <div className="text-left">
-                        <div className="text-xs font-bold text-slate-900 dark:text-white">Тема оформления</div>
-                        <div className="text-[11px] text-slate-500">
-                          {theme === 'dark' ? 'Темная тема включена' : 'Светлая тема включена'}
+
+                      {/* Layout & Card Style */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-slate-200/80 dark:border-dark-750">
+                        <div className="space-y-1">
+                          <span className="text-[10.5px] font-bold text-slate-500 block">Меню на ПК</span>
+                          <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-dark-900">
+                            {([
+                              { id: 'top', label: 'Сверху' },
+                              { id: 'sidebar', label: 'Слева' },
+                            ] as const).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => onUpdateAppearance({ desktopLayout: opt.id })}
+                                className={`py-1 rounded-md text-[11px] font-bold transition ${
+                                  appearance.desktopLayout === opt.id
+                                    ? 'bg-brand-500 text-white shadow-xs'
+                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <span className="text-[10.5px] font-bold text-slate-500 block">Меню на телефоне</span>
+                          <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-dark-900">
+                            {([
+                              { id: 'grid', label: 'Плитки' },
+                              { id: 'list', label: 'Список' },
+                            ] as const).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => onUpdateAppearance({ mobileLayout: opt.id })}
+                                className={`py-1 rounded-md text-[11px] font-bold transition ${
+                                  appearance.mobileLayout === opt.id
+                                    ? 'bg-brand-500 text-white shadow-xs'
+                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <span className="text-[10.5px] font-bold text-slate-500 block">Карточки</span>
+                          <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-dark-900">
+                            {([
+                              { id: 'elevated', label: 'Объём' },
+                              { id: 'flat', label: 'Плоские' },
+                            ] as const).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => onUpdateAppearance({ cardStyle: opt.id })}
+                                className={`py-1 rounded-md text-[11px] font-bold transition ${
+                                  appearance.cardStyle === opt.id
+                                    ? 'bg-brand-500 text-white shadow-xs'
+                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Tab Order */}
+                      <div className="space-y-1.5 pt-1 border-t border-slate-200/80 dark:border-dark-750">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10.5px] font-bold text-slate-500">
+                            Порядок разделов (ПК и телефон)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateAppearance({ tabOrder: [...DEFAULT_TAB_ORDER] })}
+                            className="text-[10.5px] font-bold text-brand-500 hover:underline"
+                          >
+                            Сбросить
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {appearance.tabOrder.map((tabId: VehicleTabId, idx: number) => (
+                            <div
+                              key={tabId}
+                              className="inline-flex items-center gap-1 pl-2 pr-1 py-1 rounded-lg border border-slate-200 dark:border-dark-700 bg-white dark:bg-dark-900 text-[11px] font-semibold text-slate-800 dark:text-slate-200"
+                            >
+                              <span>{TAB_META[tabId].shortLabel}</span>
+                              <button
+                                type="button"
+                                onClick={() => moveAppearanceTab(idx, -1)}
+                                disabled={idx === 0}
+                                aria-label={`Переместить ${TAB_META[tabId].label} выше`}
+                                className="px-1 rounded hover:bg-slate-100 dark:hover:bg-dark-750 disabled:opacity-25"
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveAppearanceTab(idx, 1)}
+                                disabled={idx === appearance.tabOrder.length - 1}
+                                aria-label={`Переместить ${TAB_META[tabId].label} ниже`}
+                                className="px-1 rounded hover:bg-slate-100 dark:hover:bg-dark-750 disabled:opacity-25"
+                              >
+                                ↓
+                              </button>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     </div>
-                    <span className="text-xs font-bold text-brand-500">Сменить</span>
-                  </button>
+                  ) : (
+                    <button
+                      onClick={onToggleTheme}
+                      className="p-3.5 rounded-2xl border border-slate-200 dark:border-dark-750 bg-slate-50/60 dark:bg-dark-800/60 hover:bg-slate-100 dark:hover:bg-dark-800 transition flex items-center justify-between"
+                    >
+                      <div className="flex items-center space-x-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center flex-shrink-0">
+                          {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+                        </div>
+                        <div className="text-left">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white">Тема оформления</div>
+                          <div className="text-[11px] text-slate-500">
+                            {theme === 'dark' ? 'Темная тема включена' : 'Светлая тема включена'}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-xs font-bold text-brand-500">Сменить</span>
+                    </button>
+                  )}
 
                   <button
                     onClick={() => {

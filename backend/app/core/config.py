@@ -27,7 +27,7 @@ def _parse_cors_origins() -> list[str]:
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "AutoTracker (LubeLogger Style)"
-    VERSION: str = os.getenv("APP_VERSION", "3.7.2")
+    VERSION: str = os.getenv("APP_VERSION", "3.7.3")
     API_V1_STR: str = "/api/v1"
 
     # Paths

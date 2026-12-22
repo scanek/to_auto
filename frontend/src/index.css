@@ -2,6 +2,101 @@
 @tailwind components;
 @tailwind utilities;
 
+/* =========================================================================
+   THEME SKIN TOKENS (RGB channels so Tailwind opacity modifiers keep working)
+   ========================================================================= */
+:root,
+html[data-skin="classic"] {
+  --c-dark-950: 5 8 17;
+  --c-dark-900: 9 13 22;
+  --c-dark-850: 15 22 38;
+  --c-dark-800: 19 27 46;
+  --c-dark-750: 26 36 59;
+  --c-dark-700: 39 53 79;
+  --c-dark-650: 51 65 85;
+
+  --c-brand-50: 240 249 255;
+  --c-brand-100: 224 242 254;
+  --c-brand-200: 186 230 253;
+  --c-brand-300: 125 211 252;
+  --c-brand-400: 56 189 248;
+  --c-brand-500: 14 165 233;
+  --c-brand-600: 2 132 199;
+  --c-brand-700: 3 105 161;
+}
+
+/* Carbon Sport: Matte graphite + subtle carbon weave + racing red */
+html[data-skin="carbon"] {
+  --c-dark-950: 8 8 10;
+  --c-dark-900: 12 12 14;
+  --c-dark-850: 20 20 23;
+  --c-dark-800: 28 28 33;
+  --c-dark-750: 37 37 44;
+  --c-dark-700: 52 52 62;
+  --c-dark-650: 74 74 88;
+
+  --c-brand-50: 254 242 242;
+  --c-brand-100: 254 226 226;
+  --c-brand-200: 254 202 202;
+  --c-brand-300: 252 165 165;
+  --c-brand-400: 248 113 113;
+  --c-brand-500: 239 68 68;
+  --c-brand-600: 220 38 38;
+  --c-brand-700: 185 28 28;
+}
+
+/* Night Amber: Warm cockpit glow (BMW / Saab style) */
+html[data-skin="amber"] {
+  --c-dark-950: 9 7 5;
+  --c-dark-900: 13 11 9;
+  --c-dark-850: 22 19 15;
+  --c-dark-800: 30 25 19;
+  --c-dark-750: 42 34 25;
+  --c-dark-700: 58 46 33;
+  --c-dark-650: 82 65 46;
+
+  --c-brand-50: 255 251 235;
+  --c-brand-100: 254 243 199;
+  --c-brand-200: 253 230 138;
+  --c-brand-300: 252 211 77;
+  --c-brand-400: 251 191 36;
+  --c-brand-500: 245 158 11;
+  --c-brand-600: 217 119 6;
+  --c-brand-700: 180 83 9;
+}
+
+/* Emerald Touring: Deep titanium + AMG/Petronas emerald */
+html[data-skin="emerald"] {
+  --c-dark-950: 4 11 9;
+  --c-dark-900: 7 16 14;
+  --c-dark-850: 13 25 22;
+  --c-dark-800: 18 36 32;
+  --c-dark-750: 25 49 43;
+  --c-dark-700: 35 66 58;
+  --c-dark-650: 52 92 81;
+
+  --c-brand-50: 236 253 245;
+  --c-brand-100: 209 250 229;
+  --c-brand-200: 167 243 208;
+  --c-brand-300: 110 231 183;
+  --c-brand-400: 52 211 153;
+  --c-brand-500: 16 185 129;
+  --c-brand-600: 5 150 105;
+  --c-brand-700: 4 120 87;
+}
+
+/* Clean Workshop (Light): Crisp service-manual royal blue */
+html[data-skin="workshop"] {
+  --c-brand-50: 239 246 255;
+  --c-brand-100: 219 234 254;
+  --c-brand-200: 191 219 254;
+  --c-brand-300: 147 197 253;
+  --c-brand-400: 96 165 250;
+  --c-brand-500: 29 78 216;
+  --c-brand-600: 30 64 175;
+  --c-brand-700: 30 58 138;
+}
+
 @layer base {
   html, body {
     @apply bg-slate-50 dark:bg-dark-900 text-slate-900 dark:text-slate-100 antialiased selection:bg-brand-500/20 selection:text-brand-400;
@@ -10,20 +105,67 @@
   }
 }
 
+/* Subtle automotive background textures per dark skin */
+html[data-skin="carbon"] body {
+  background-color: rgb(var(--c-dark-900));
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.018) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.018) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.018) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.018) 75%);
+  background-size: 16px 16px;
+}
+
+html[data-skin="amber"] body {
+  background-color: rgb(var(--c-dark-900));
+  background-image: radial-gradient(circle at 20% 0%, rgba(245, 158, 11, 0.09), transparent 45%);
+  background-attachment: fixed;
+}
+
+html[data-skin="emerald"] body {
+  background-color: rgb(var(--c-dark-900));
+  background-image: radial-gradient(circle at 80% 0%, rgba(16, 185, 129, 0.10), transparent 45%);
+  background-attachment: fixed;
+}
+
+html[data-skin="workshop"] body {
+  background-color: #f1f5f9;
+}
+
+/* Flat / strict card style toggle */
+html[data-card-style="flat"] .shadow-sm,
+html[data-card-style="flat"] .shadow,
+html[data-card-style="flat"] .shadow-md,
+html[data-card-style="flat"] .shadow-lg,
+html[data-card-style="flat"] .shadow-xl,
+html[data-card-style="flat"] .shadow-2xl {
+  box-shadow: none !important;
+}
+
 /* Custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
-::-webkit-scrollbar-track {
-  background: #090d16;
+html.dark ::-webkit-scrollbar-track {
+  background: rgb(var(--c-dark-900));
 }
-::-webkit-scrollbar-thumb {
-  background: #1a243b;
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgb(var(--c-dark-750));
   border-radius: 4px;
 }
-::-webkit-scrollbar-thumb:hover {
-  background: #38bdf8;
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--c-brand-400));
+}
+html.light ::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+html.light ::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+html.light ::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--c-brand-500));
 }
 
 /* Safe area inset utilities for mobile notch/home bar */

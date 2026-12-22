@@ -18,6 +18,7 @@ import { InstallAppModal } from './components/InstallAppModal';
 import { AuthModal } from './components/AuthModal';
 import { NotificationSettingsModal } from './components/NotificationSettingsModal';
 import { SettingsModal } from './components/SettingsModal';
+import { AppearancePrefs, applyAppearanceToDocument, getSkinMeta, loadAppearancePrefs, saveAppearancePrefs } from './utils/appearance';
 import { QuickActionFab } from './components/QuickActionFab';
 import { QuickOdometerModal } from './components/QuickOdometerModal';
 import { PublicServiceBooklet } from './pages/PublicServiceBooklet';
@@ -174,25 +175,24 @@ export function App() {
     return unsubscribe;
   }, []);
 
-  // Theme state ('dark' | 'light') - Default is 'light'
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    const saved = localStorage.getItem('theme');
-    return (saved === 'light' || saved === 'dark') ? saved : 'light';
-  });
+  // Full appearance state (5 skins + desktop/mobile layout + card style + tab order)
+  const [appearance, setAppearance] = useState<AppearancePrefs>(() => loadAppearancePrefs());
+  const theme: 'dark' | 'light' = getSkinMeta(appearance.skin).isDark ? 'dark' : 'light';
 
   useEffect(() => {
-    localStorage.setItem('theme', theme);
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-      document.documentElement.classList.remove('light');
-    } else {
-      document.documentElement.classList.remove('dark');
-      document.documentElement.classList.add('light');
-    }
-  }, [theme]);
+    saveAppearancePrefs(appearance);
+    applyAppearanceToDocument(appearance);
+  }, [appearance]);
+
+  const handleUpdateAppearance = (patch: Partial<AppearancePrefs>) => {
+    setAppearance((prev) => ({ ...prev, ...patch }));
+  };
 
   const handleToggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    setAppearance((prev) => ({
+      ...prev,
+      skin: getSkinMeta(prev.skin).isDark ? 'workshop' : 'classic',
+    }));
   };
 
   // PWA Install Prompt State
@@ -537,7 +537,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-dark-900 text-slate-900 dark:text-slate-100 transition-colors flex flex-col selection:bg-brand-500 selection:text-white">
+    <div className="min-h-screen bg-transparent text-slate-900 dark:text-slate-100 transition-colors flex flex-col selection:bg-brand-500 selection:text-white">
       <Navbar
         vehicles={vehicles}
         selectedVehicle={selectedVehicle}
@@ -687,6 +687,7 @@ export function App() {
             onOpenTyreModal={handleOpenTyreModal}
             onRefreshVehicle={loadVehicles}
             isAuthenticated={isAuthenticated}
+            appearance={appearance}
           />
         ) : (
           <Garage
@@ -727,6 +728,8 @@ export function App() {
         currentUser={currentUser}
         theme={theme}
         onToggleTheme={handleToggleTheme}
+        appearance={appearance}
+        onUpdateAppearance={handleUpdateAppearance}
         isNotificationsEnabled={notificationService.areNotificationsEnabled()}
         onOpenNotificationModal={() => setIsNotificationModalOpen(true)}
         onOpenImportModal={() => setIsImportModalOpen(true)}
