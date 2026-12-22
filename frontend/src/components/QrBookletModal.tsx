@@ -7,15 +7,9 @@ import {
   Check,
   Calendar,
   Share2,
-  BookOpen,
-  Sparkles,
   ShieldCheck,
-  Wrench,
   Edit3,
-  Clock,
-  Gauge,
   Tag,
-  Layers,
 } from 'lucide-react';
 import { Vehicle, MaintenancePlan, ServiceRecord } from '../types';
 import { generateQrUrl, downloadIcsReminder } from '../utils/qrcodeHelper';
@@ -29,6 +23,28 @@ interface QrBookletModalProps {
   records?: ServiceRecord[];
 }
 
+const TO_TAG_PRESETS = ['ТО-0', 'ТО-1', 'ТО-2', 'ТО-3', 'ТО-4', 'ТО-5', 'ТО-6', 'Вне ТО'];
+
+const formatStickerDate = (isoDate: string): string => {
+  if (!isoDate) return '—';
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+  if (match) {
+    return `${match[3]}.${match[2]}.${match[1]}`;
+  }
+  const d = new Date(isoDate);
+  return isNaN(d.getTime()) ? isoDate : d.toLocaleDateString('ru-RU');
+};
+
+const suggestNextToTag = (lastTag?: string | null): string => {
+  if (!lastTag) return '';
+  const trimmed = lastTag.trim();
+  const numMatch = /^(ТО|TO)[\s-]?(\d+)$/i.exec(trimmed);
+  if (numMatch) {
+    return `ТО-${parseInt(numMatch[2], 10) + 1}`;
+  }
+  return trimmed;
+};
+
 export const QrBookletModal: React.FC<QrBookletModalProps> = ({
   isOpen,
   onClose,
@@ -40,6 +56,7 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
 
   const [activeTab, setActiveTab] = useState<'qr' | 'sticker'>('sticker');
   const [stickerTemplate, setStickerTemplate] = useState<'dealer' | 'compact'>('dealer');
+  const [isBwMode, setIsBwMode] = useState<boolean>(false);
   const [copied, setCopied] = useState(false);
 
   // Helper to strictly exclude transmission / gearbox / axle / ATF oils
@@ -87,7 +104,6 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
       (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
     );
 
-    // Primary search: explicit motor oil or TO records
     const engineRecord = sorted.find((r) => {
       const t = (r.title || '').toLowerCase();
       const d = (r.description || '').toLowerCase();
@@ -113,7 +129,6 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
   // Extract specifically ENGINE oil item from the latest record
   const latestOilItem = useMemo(() => {
     if (!latestOilRecord?.items) return null;
-    // Prefer explicit motor oil item
     return (
       latestOilRecord.items.find(
         (it) =>
@@ -125,53 +140,56 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
             it.name.toLowerCase().includes('10w') ||
             it.category === 'oil')
       ) ||
-      latestOilRecord.items.find((it) => !isTransmission(it.name) && it.name.toLowerCase().includes('масло')) ||
+      latestOilRecord.items.find(
+        (it) => !isTransmission(it.name) && it.name.toLowerCase().includes('масло')
+      ) ||
       null
     );
   }, [latestOilRecord]);
 
   // 2. Detect ENGINE oil reminder plan (strictly exclude transmission/gearbox)
   const oilReminder = useMemo(() => {
-    // 1st priority: explicit motor oil / DVS
     const explicitEngine = reminders.find((r) => {
       const t = (r.title || '').toLowerCase();
       return !isTransmission(t) && (t.includes('моторн') || t.includes('двс') || t.includes('двигател'));
     });
     if (explicitEngine) return explicitEngine;
 
-    // 2nd priority: general oil or TO-1/TO-2 without transmission keywords
     const generalEngine = reminders.find((r) => {
       const t = (r.title || '').toLowerCase();
       return !isTransmission(t) && (t.includes('масло') || t.includes('то-') || r.category === 'oil');
     });
     if (generalEngine) return generalEngine;
 
-    // Fallback: any reminder that is NOT transmission
     return reminders.find((r) => !isTransmission(r.title || '')) || reminders[0];
   }, [reminders]);
 
-  // Interval parameters
   const defaultIntervalKm = oilReminder?.interval_distance || 7500;
   const defaultIntervalHours = oilReminder?.interval_hours || 250;
   const defaultIntervalMonths = oilReminder?.interval_months || 12;
 
-  // Exact calculation: Last Oil Change Odometer + Interval (e.g. 60000 + 7500 = 67500)
+  const prevServiceOdo = useMemo(() => {
+    if (latestOilRecord?.odometer && latestOilRecord.odometer > 0) {
+      return latestOilRecord.odometer;
+    }
+    if (oilReminder?.last_service_odometer && oilReminder.last_service_odometer > 0) {
+      return oilReminder.last_service_odometer;
+    }
+    return 0;
+  }, [latestOilRecord, oilReminder]);
+
   const initialNextOdo = useMemo(() => {
     let baseOdo = 0;
-    if (latestOilRecord?.odometer && latestOilRecord.odometer > 0) {
-      baseOdo = latestOilRecord.odometer;
-    } else if (oilReminder?.last_service_odometer && oilReminder.last_service_odometer > 0) {
-      baseOdo = oilReminder.last_service_odometer;
+    if (prevServiceOdo > 0) {
+      baseOdo = prevServiceOdo;
     } else if (vehicle.starting_odometer && vehicle.starting_odometer > 0) {
       baseOdo = vehicle.starting_odometer;
     } else {
       baseOdo = vehicle.current_odometer;
     }
-
     return baseOdo + defaultIntervalKm;
-  }, [latestOilRecord, oilReminder, defaultIntervalKm, vehicle.starting_odometer, vehicle.current_odometer]);
+  }, [prevServiceOdo, defaultIntervalKm, vehicle.starting_odometer, vehicle.current_odometer]);
 
-  // Exact calculation: Last Oil Change Engine Hours + Interval (e.g. 150 + 250 = 400)
   const initialNextHours = useMemo(() => {
     let baseHours = 0;
     if (latestOilRecord?.engine_hours && latestOilRecord.engine_hours > 0) {
@@ -181,11 +199,9 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
     } else {
       baseHours = vehicle.current_engine_hours || 0;
     }
-
     return baseHours + defaultIntervalHours;
   }, [latestOilRecord, oilReminder, defaultIntervalHours, vehicle.current_engine_hours]);
 
-  // Exact calculation: Last Oil Change Date + Interval Months (e.g. 15.01.2026 + 12m = 15.01.2027)
   const initialNextDate = useMemo(() => {
     let baseDate = new Date();
     if (latestOilRecord?.date) {
@@ -201,9 +217,12 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
     return targetDate.toISOString().split('T')[0];
   }, [latestOilRecord, oilReminder, defaultIntervalMonths]);
 
-  // Oil specification text
   const initialOilSpec = useMemo(() => {
     if (latestOilItem?.brand && latestOilItem?.name) {
+      const brandLower = latestOilItem.brand.toLowerCase();
+      if (latestOilItem.name.toLowerCase().includes(brandLower)) {
+        return latestOilItem.name;
+      }
       return `${latestOilItem.brand} ${latestOilItem.name}`;
     }
     if (latestOilItem?.name) return latestOilItem.name;
@@ -217,7 +236,10 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
     return 'По регламенту ТО';
   }, [latestOilItem, oilReminder, vehicle.oil_spec, vehicle.engine]);
 
-  // Nearest other scheduled maintenance
+  const initialToTag = useMemo(() => {
+    return suggestNextToTag(latestOilRecord?.to_tag);
+  }, [latestOilRecord]);
+
   const nearestOtherReminder = useMemo(() => {
     const others = reminders.filter((r) => r.id !== oilReminder?.id);
     if (others.length === 0) return null;
@@ -225,29 +247,52 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
   }, [reminders, oilReminder]);
 
   // Interactive Editable States
+  const [customToTag, setCustomToTag] = useState<string>(initialToTag);
   const [customNextOdo, setCustomNextOdo] = useState<number>(initialNextOdo);
   const [customNextHours, setCustomNextHours] = useState<number>(initialNextHours);
   const [customNextDate, setCustomNextDate] = useState<string>(initialNextDate);
   const [customOilSpec, setCustomOilSpec] = useState<string>(initialOilSpec);
-  const [customServiceCenter, setCustomServiceCenter] = useState<string>(latestOilRecord?.store || 'Автосервис / СТО');
+  const [customServiceCenter, setCustomServiceCenter] = useState<string>(
+    latestOilRecord?.store || 'Автосервис / СТО'
+  );
+  const [showHours, setShowHours] = useState<boolean>(Boolean(vehicle.track_engine_hours));
+  const [showNearestReminder, setShowNearestReminder] = useState<boolean>(true);
   const [isEditingSticker, setIsEditingSticker] = useState<boolean>(false);
 
-  // Sync initial values when modal opens
   useEffect(() => {
     if (isOpen) {
+      setCustomToTag(initialToTag);
       setCustomNextOdo(initialNextOdo);
       setCustomNextHours(initialNextHours);
       setCustomNextDate(initialNextDate);
       setCustomOilSpec(initialOilSpec);
       setCustomServiceCenter(latestOilRecord?.store || 'Автосервис / СТО');
+      setShowHours(Boolean(vehicle.track_engine_hours));
     }
-  }, [isOpen, initialNextOdo, initialNextHours, initialNextDate, initialOilSpec, latestOilRecord]);
+  }, [
+    isOpen,
+    initialToTag,
+    initialNextOdo,
+    initialNextHours,
+    initialNextDate,
+    initialOilSpec,
+    latestOilRecord,
+    vehicle.track_engine_hours,
+  ]);
 
   if (!isOpen) return null;
 
-  // Build the public link to this vehicle
   const shareUrl = `${window.location.origin}/?vehicle=${vehicle.id}`;
   const qrSvgUrl = generateQrUrl(shareUrl, 300);
+
+  const badgeLabel = customToTag.trim() || 'ТО';
+  const distanceUnit = vehicle.distance_unit || 'km';
+  const formattedOdo = Math.round(customNextOdo || 0).toLocaleString('ru-RU');
+  const formattedHours = Math.round(customNextHours || 0).toLocaleString('ru-RU');
+  const formattedDate = formatStickerDate(customNextDate);
+  const formattedCurrentOdo = Math.round(vehicle.current_odometer || 0).toLocaleString('ru-RU');
+  const formattedPrevOdo = prevServiceOdo > 0 ? Math.round(prevServiceOdo).toLocaleString('ru-RU') : null;
+  const printWidthMm = stickerTemplate === 'compact' ? '90mm' : '95mm';
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(shareUrl);
@@ -263,7 +308,7 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
           text: `История обслуживания, пробег и регламенты ТО автомобиля ${vehicle.make} ${vehicle.model}:`,
           url: shareUrl,
         });
-      } catch (err) {
+      } catch {
         // User cancelled share
       }
     } else {
@@ -275,12 +320,12 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
     const targetDate = new Date(customNextDate);
 
     downloadIcsReminder({
-      title: oilReminder ? oilReminder.title : 'Замена моторного масла и фильтров',
+      title: `${badgeLabel}: ${oilReminder ? oilReminder.title : 'Замена моторного масла и фильтров'}`,
       carName: `${vehicle.make} ${vehicle.model}`,
       licensePlate: vehicle.license_plate,
-      targetDate: targetDate,
+      targetDate,
       odometerTarget: customNextOdo,
-      distanceUnit: vehicle.distance_unit,
+      distanceUnit,
       oilSpec: customOilSpec,
       bookletUrl: shareUrl,
     });
@@ -297,7 +342,7 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
       aria-labelledby="qr-booklet-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
     >
-      {/* Dedicated Print Stylesheet for Sticker (Strict 1-Page Output) */}
+      {/* Dedicated Print Stylesheet for Sticker (Strict 1-Page Exact-Color Output) */}
       <style>{`
         @media print {
           @page {
@@ -311,27 +356,27 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
             padding: 0 !important;
             background: #ffffff !important;
             overflow: hidden !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
           }
           body * {
             visibility: hidden !important;
           }
           #printable-service-sticker, #printable-service-sticker * {
             visibility: visible !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
           }
           #printable-service-sticker {
             position: absolute !important;
             left: 50% !important;
-            top: 12mm !important;
+            top: 10mm !important;
             transform: translateX(-50%) !important;
-            width: 90mm !important;
-            max-width: 90mm !important;
+            width: ${printWidthMm} !important;
+            max-width: ${printWidthMm} !important;
             margin: 0 !important;
-            padding: 3mm !important;
-            border: 2px solid #000000 !important;
-            border-radius: 3mm !important;
-            background: #ffffff !important;
-            color: #000000 !important;
             box-shadow: none !important;
+            border: 1.5px solid #0f172a !important;
             page-break-before: avoid !important;
             page-break-after: avoid !important;
             page-break-inside: avoid !important;
@@ -339,7 +384,8 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
           }
         }
       `}</style>
-      <div className="bg-white dark:bg-dark-850 border border-slate-200 dark:border-dark-750 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl transition-colors max-h-[92vh] flex flex-col">
+
+      <div className="bg-white dark:bg-dark-850 border border-slate-200 dark:border-dark-750 rounded-3xl w-full max-w-xl overflow-hidden shadow-2xl transition-colors max-h-[92vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-dark-750 bg-slate-50 dark:bg-dark-900/60 flex-shrink-0">
           <div className="flex items-center space-x-2.5">
@@ -348,7 +394,7 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
             </div>
             <div>
               <h2 id="qr-booklet-title" className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                Сервисная Бирка и QR-код ТО
+                Сервисная бирка и QR-код ТО
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {vehicle.make} {vehicle.model} {vehicle.license_plate ? `(${vehicle.license_plate})` : ''}
@@ -374,7 +420,7 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            🏷️ Наклейка под капот / Бирка ТО
+            🏷️ Наклейка под капот
           </button>
           <button
             onClick={() => setActiveTab('qr')}
@@ -384,39 +430,68 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            📱 QR-код сервисной книги
+            📱 QR-код книжки
           </button>
         </div>
 
         {/* Content Body */}
-        <div className="p-5 overflow-y-auto space-y-4">
+        <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
           {activeTab === 'sticker' ? (
             <div className="space-y-4">
-              {/* Template Switcher (Option 1 vs Option 3) */}
-              <div className="flex items-center justify-between gap-2 p-1.5 bg-slate-100 dark:bg-dark-900 rounded-xl border border-slate-200 dark:border-dark-750 text-xs">
-                <button
-                  onClick={() => setStickerTemplate('dealer')}
-                  className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition-all flex items-center justify-center space-x-1.5 ${
-                    stickerTemplate === 'dealer'
-                      ? 'bg-white dark:bg-dark-800 text-brand-600 dark:text-brand-400 shadow-sm'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>Сервисная карта</span>
-                </button>
+              {/* Template & Print Color Switchers */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <div className="flex-1 flex items-center gap-1 p-1 bg-slate-100 dark:bg-dark-900 rounded-xl border border-slate-200 dark:border-dark-750 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setStickerTemplate('dealer')}
+                    className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition-all flex items-center justify-center space-x-1.5 ${
+                      stickerTemplate === 'dealer'
+                        ? 'bg-white dark:bg-dark-800 text-brand-600 dark:text-brand-400 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Сервисная карта</span>
+                  </button>
 
-                <button
-                  onClick={() => setStickerTemplate('compact')}
-                  className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition-all flex items-center justify-center space-x-1.5 ${
-                    stickerTemplate === 'compact'
-                      ? 'bg-white dark:bg-dark-800 text-brand-600 dark:text-brand-400 shadow-sm'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
-                >
-                  <Tag className="w-3.5 h-3.5" />
-                  <span>Компактная наклейка</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setStickerTemplate('compact')}
+                    className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition-all flex items-center justify-center space-x-1.5 ${
+                      stickerTemplate === 'compact'
+                        ? 'bg-white dark:bg-dark-800 text-brand-600 dark:text-brand-400 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Tag className="w-3.5 h-3.5" />
+                    <span>Компактная</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-dark-900 rounded-xl border border-slate-200 dark:border-dark-750 text-xs flex-shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsBwMode(false)}
+                    className={`py-1.5 px-2.5 rounded-lg font-bold transition-all ${
+                      !isBwMode
+                        ? 'bg-white dark:bg-dark-800 text-brand-600 dark:text-brand-400 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Цвет
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsBwMode(true)}
+                    className={`py-1.5 px-2.5 rounded-lg font-bold transition-all ${
+                      isBwMode
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Ч/Б
+                  </button>
+                </div>
               </div>
 
               {/* Sticker Customizer Bar */}
@@ -424,9 +499,10 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center space-x-1.5">
                     <Edit3 className="w-3.5 h-3.5 text-brand-500" />
-                    <span>Параметры для бирки</span>
+                    <span>Параметры бирки</span>
                   </span>
                   <button
+                    type="button"
                     onClick={() => setIsEditingSticker(!isEditingSticker)}
                     className="text-[11px] text-brand-600 dark:text-brand-400 font-bold hover:underline"
                   >
@@ -434,46 +510,46 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
                   </button>
                 </div>
 
+                {/* Quick TO Tag Bar always visible */}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <input
+                    type="text"
+                    value={customToTag}
+                    onChange={(e) => setCustomToTag(e.target.value)}
+                    aria-label="Номер ТО"
+                    className="w-20 bg-white dark:bg-dark-800 border border-slate-300 dark:border-dark-700 rounded-lg px-2 py-1 text-xs font-mono font-black text-brand-600 dark:text-brand-400 focus:outline-none focus:border-brand-500"
+                  />
+                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5 scrollbar-none flex-1 min-w-0">
+                    {TO_TAG_PRESETS.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => setCustomToTag(customToTag === tag ? '' : tag)}
+                        className={`text-[10.5px] font-bold px-2 py-1 rounded-lg border transition-all flex-shrink-0 whitespace-nowrap ${
+                          customToTag === tag
+                            ? 'bg-brand-500 text-white border-brand-500'
+                            : 'bg-white dark:bg-dark-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-dark-700 hover:bg-slate-100 dark:hover:bg-dark-750'
+                        }`}
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {isEditingSticker && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs animate-fadeIn">
                     <div>
                       <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                        Следующая замена масла ({vehicle.distance_unit})
+                        Следующий пробег ({distanceUnit})
                       </label>
                       <input
                         type="number"
                         value={customNextOdo}
                         onChange={(e) => setCustomNextOdo(parseFloat(e.target.value) || 0)}
-                        className="w-full bg-white dark:bg-dark-800 border border-slate-300 dark:border-dark-700 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900 dark:text-white"
+                        className="w-full bg-white dark:bg-dark-800 border border-slate-300 dark:border-dark-700 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-brand-500"
                       />
                     </div>
-
-                    <div>
-                      <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                        Масло и вязкость
-                      </label>
-                      <input
-                        type="text"
-                        value={customOilSpec}
-                        onChange={(e) => setCustomOilSpec(e.target.value)}
-                        placeholder="Например: Lukoil Genesis 5W-40"
-                        className="w-full bg-white dark:bg-dark-800 border border-slate-300 dark:border-dark-700 rounded-lg px-2.5 py-1.5 font-semibold text-slate-900 dark:text-white"
-                      />
-                    </div>
-
-                    {vehicle.track_engine_hours && (
-                      <div>
-                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                          Следующие моточасы (м/ч)
-                        </label>
-                        <input
-                          type="number"
-                          value={customNextHours}
-                          onChange={(e) => setCustomNextHours(parseFloat(e.target.value) || 0)}
-                          className="w-full bg-white dark:bg-dark-800 border border-slate-300 dark:border-dark-700 rounded-lg px-2.5 py-1.5 font-mono font-bold text-cyan-600 dark:text-cyan-400"
-                        />
-                      </div>
-                    )}
 
                     <div>
                       <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
@@ -483,11 +559,23 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
                         type="date"
                         value={customNextDate}
                         onChange={(e) => setCustomNextDate(e.target.value)}
-                        className="w-full bg-white dark:bg-dark-800 border border-slate-300 dark:border-dark-700 rounded-lg px-2.5 py-1.5 font-semibold text-slate-900 dark:text-white"
+                        className="w-full bg-white dark:bg-dark-800 border border-slate-300 dark:border-dark-700 rounded-lg px-2.5 py-1.5 font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-brand-500"
                       />
                     </div>
 
-                    <div className="sm:col-span-2">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                        Следующие моточасы (м/ч)
+                      </label>
+                      <input
+                        type="number"
+                        value={customNextHours}
+                        onChange={(e) => setCustomNextHours(parseFloat(e.target.value) || 0)}
+                        className="w-full bg-white dark:bg-dark-800 border border-slate-300 dark:border-dark-700 rounded-lg px-2.5 py-1.5 font-mono font-bold text-cyan-600 dark:text-cyan-400 focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
+
+                    <div>
                       <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
                         Автосервис / СТО / Мастер
                       </label>
@@ -495,193 +583,376 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
                         type="text"
                         value={customServiceCenter}
                         onChange={(e) => setCustomServiceCenter(e.target.value)}
-                        placeholder="Название автосервиса или Личный гараж"
-                        className="w-full bg-white dark:bg-dark-800 border border-slate-300 dark:border-dark-700 rounded-lg px-2.5 py-1.5 font-semibold text-slate-900 dark:text-white"
+                        className="w-full bg-white dark:bg-dark-800 border border-slate-300 dark:border-dark-700 rounded-lg px-2.5 py-1.5 font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-brand-500"
                       />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                        Масло и спецификация
+                      </label>
+                      <input
+                        type="text"
+                        value={customOilSpec}
+                        onChange={(e) => setCustomOilSpec(e.target.value)}
+                        className="w-full bg-white dark:bg-dark-800 border border-slate-300 dark:border-dark-700 rounded-lg px-2.5 py-1.5 font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-1">
+                      <label className="inline-flex items-center space-x-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showHours}
+                          onChange={(e) => setShowHours(e.target.checked)}
+                          className="rounded border-slate-300 text-brand-500 focus:ring-0"
+                        />
+                        <span>Показывать моточасы</span>
+                      </label>
+
+                      {stickerTemplate === 'dealer' && nearestOtherReminder && (
+                        <label className="inline-flex items-center space-x-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={showNearestReminder}
+                            onChange={(e) => setShowNearestReminder(e.target.checked)}
+                            className="rounded border-slate-300 text-brand-500 focus:ring-0"
+                          />
+                          <span>Показывать ближайший регламент</span>
+                        </label>
+                      )}
                     </div>
                   </div>
                 )}
               </div>
 
               {/* ========================================================================= */}
-              {/* OPTION 1: DEALER SERVICE CARD TEMPLATE */}
+              {/* OPTION 1: REDESIGNED DEALER SERVICE CARD (95 x 62 mm)                     */}
               {/* ========================================================================= */}
               {stickerTemplate === 'dealer' ? (
-                <div
-                  id="printable-service-sticker"
-                  className="bg-white text-slate-900 p-5 rounded-2xl border-2 border-slate-800 shadow-lg space-y-3 font-sans relative overflow-hidden"
-                >
-                  {/* Top Bar Accent */}
-                  <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-600" />
+                <div className="p-2 flex justify-center">
+                  <div
+                    id="printable-service-sticker"
+                    className="bg-white text-slate-900 rounded-2xl border-[1.5px] border-slate-900 shadow-lg w-full max-w-[430px] font-sans overflow-hidden"
+                  >
+                    {/* Top Accent Bar */}
+                    <div
+                      className={`h-2 ${
+                        isBwMode
+                          ? 'bg-slate-900'
+                          : 'bg-gradient-to-r from-slate-900 via-blue-700 to-sky-600'
+                      }`}
+                    />
 
-                  {/* Header */}
-                  <div className="flex items-center justify-between border-b-2 border-slate-800 pb-2.5 pt-0.5">
-                    <div>
-                      <div className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center space-x-1.5">
-                        <span className="px-1.5 py-0.5 bg-blue-700 text-white rounded text-[10px] font-black">
-                          ТО
-                        </span>
-                        <span>СЕРВИСНАЯ КАРТА АВТОМОБИЛЯ</span>
+                    {/* Header */}
+                    <div className="px-4 pt-3 pb-2.5 flex items-start justify-between gap-3 border-b-2 border-slate-900">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <div
+                          className={`font-black text-base font-mono tabular-nums px-2.5 py-1.5 rounded-lg leading-none flex-shrink-0 tracking-tight ${
+                            isBwMode ? 'bg-slate-900 text-white' : 'bg-blue-700 text-white'
+                          }`}
+                        >
+                          {badgeLabel}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[9.5px] font-black uppercase tracking-[0.12em] text-slate-500 leading-none">
+                            Сервисная карта ТО
+                          </div>
+                          <div className="text-[15px] font-black text-slate-900 leading-tight mt-1 truncate">
+                            {vehicle.make} {vehicle.model}{' '}
+                            {vehicle.year ? (
+                              <span className="text-slate-500 font-bold text-xs">{vehicle.year}</span>
+                            ) : null}
+                          </div>
+                          <div className="text-[10.5px] font-semibold text-slate-500 truncate mt-0.5">
+                            {customServiceCenter}
+                            {formattedPrevOdo ? ` · пред. ТО: ${formattedPrevOdo} ${distanceUnit}` : ''}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-500 font-semibold mt-0.5">
-                        {customServiceCenter}
+
+                      <div className="flex-shrink-0 text-right">
+                        {vehicle.license_plate && (
+                          <div className="font-mono tabular-nums text-[11px] font-black px-2 py-0.5 rounded border-[1.5px] border-slate-900 bg-slate-50 tracking-wider leading-tight">
+                            {vehicle.license_plate}
+                          </div>
+                        )}
+                        <div className="text-[9.5px] font-semibold text-slate-500 mt-1 font-mono tabular-nums whitespace-nowrap">
+                          сейчас {formattedCurrentOdo} {distanceUnit}
+                        </div>
                       </div>
                     </div>
 
-                    {vehicle.license_plate && (
-                      <span className="font-mono text-xs font-black px-2.5 py-1 rounded bg-slate-100 border border-slate-400 tracking-wider">
-                        {vehicle.license_plate}
-                      </span>
-                    )}
-                  </div>
+                    {/* Core 3-Metric Strip */}
+                    <div className="px-4 pt-3 pb-2.5 space-y-2.5">
+                      <div className="text-[9.5px] font-extrabold uppercase tracking-[0.12em] text-slate-500 leading-none">
+                        Следующее обслуживание (что наступит раньше)
+                      </div>
 
-                  {/* Vehicle Name & Current Mileage */}
-                  <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="text-sm font-extrabold text-blue-900">
-                      {vehicle.make} {vehicle.model} {vehicle.year ? `(${vehicle.year})` : ''}
-                    </span>
-                    <span className="font-mono text-[11px] text-slate-600">
-                      Текущий: {Math.round(vehicle.current_odometer).toLocaleString('ru-RU')} {vehicle.distance_unit}
-                    </span>
-                  </div>
+                      <div className={`grid gap-2 ${showHours ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                        <div
+                          className={`rounded-xl px-2 py-2 text-center border-[1.5px] ${
+                            isBwMode
+                              ? 'bg-slate-50 border-slate-900'
+                              : 'bg-blue-50 border-blue-300'
+                          }`}
+                        >
+                          <div className="text-[9px] font-extrabold uppercase tracking-wider text-slate-500">
+                            Пробег
+                          </div>
+                          <div
+                            className={`font-mono tabular-nums text-[16px] sm:text-[17px] font-black leading-tight mt-0.5 whitespace-nowrap ${
+                              isBwMode ? 'text-slate-900' : 'text-blue-700'
+                            }`}
+                          >
+                            {formattedOdo}
+                          </div>
+                          <div className="text-[9px] font-bold text-slate-500 leading-none mt-0.5">
+                            {distanceUnit}
+                          </div>
+                        </div>
 
-                  {/* Core Maintenance Box */}
-                  <div className="bg-slate-50 border-2 border-blue-900/20 rounded-xl p-3 grid grid-cols-2 gap-3 text-left">
-                    <div>
-                      <span className="text-[9px] uppercase font-bold text-slate-500 block">
-                        🛢️ След. замена масла ДВС
-                      </span>
-                      <span className="font-mono font-black text-blue-700 text-base block mt-0.5">
-                        {Math.round(customNextOdo).toLocaleString('ru-RU')} {vehicle.distance_unit}
-                      </span>
-                      <span className="text-[10px] text-slate-500 font-medium block mt-0.5">
-                        или до {new Date(customNextDate).toLocaleDateString('ru-RU')}
-                      </span>
-                    </div>
+                        {showHours && (
+                          <div
+                            className={`rounded-xl px-2 py-2 text-center border-[1.5px] ${
+                              isBwMode
+                                ? 'bg-slate-50 border-slate-900'
+                                : 'bg-cyan-50 border-cyan-300'
+                            }`}
+                          >
+                            <div className="text-[9px] font-extrabold uppercase tracking-wider text-slate-500">
+                              Моточасы
+                            </div>
+                            <div
+                              className={`font-mono tabular-nums text-[16px] sm:text-[17px] font-black leading-tight mt-0.5 whitespace-nowrap ${
+                                isBwMode ? 'text-slate-900' : 'text-cyan-700'
+                              }`}
+                            >
+                              {formattedHours}
+                            </div>
+                            <div className="text-[9px] font-bold text-slate-500 leading-none mt-0.5">
+                              м/ч
+                            </div>
+                          </div>
+                        )}
 
-                    <div className="border-l border-slate-200 pl-3">
-                      <span className="text-[9px] uppercase font-bold text-slate-500 block">
-                        ⚙️ Масло и вязкость
-                      </span>
-                      <span className="font-bold text-slate-900 text-xs block mt-0.5 truncate" title={customOilSpec}>
-                        {customOilSpec}
-                      </span>
-                      {vehicle.track_engine_hours && (
-                        <span className="font-mono text-[11px] text-cyan-700 font-bold block mt-1">
-                          ⏱️ {Math.round(customNextHours)} м/ч
-                        </span>
+                        <div
+                          className={`rounded-xl px-2 py-2 text-center border-[1.5px] ${
+                            isBwMode
+                              ? 'bg-slate-50 border-slate-900'
+                              : 'bg-slate-50 border-slate-400'
+                          }`}
+                        >
+                          <div className="text-[9px] font-extrabold uppercase tracking-wider text-slate-500">
+                            До даты
+                          </div>
+                          <div className="font-mono tabular-nums text-[13.5px] sm:text-[14.5px] font-black text-slate-900 leading-tight mt-1 whitespace-nowrap">
+                            {formattedDate}
+                          </div>
+                          <div className="text-[9px] font-bold text-slate-500 leading-none mt-1">
+                            календарно
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Full-width Oil Box (NO truncate!) */}
+                      <div
+                        className={`rounded-xl px-3 py-2 border ${
+                          isBwMode
+                            ? 'bg-white border-slate-900'
+                            : 'bg-slate-50 border-slate-300'
+                        }`}
+                      >
+                        <div className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-slate-500">
+                          Залитое масло / спецификация
+                        </div>
+                        <div className="text-[12.5px] sm:text-[13px] font-extrabold text-slate-900 leading-snug mt-0.5 break-words">
+                          {customOilSpec || 'По регламенту ТО'}
+                        </div>
+                      </div>
+
+                      {/* Nearest Other Reminder Strip */}
+                      {showNearestReminder && nearestOtherReminder && (
+                        <div
+                          className={`rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10px] border ${
+                            isBwMode
+                              ? 'bg-slate-100 border-slate-500 text-slate-900'
+                              : 'bg-amber-50 border-amber-300 text-amber-900'
+                          }`}
+                        >
+                          <span className="font-bold truncate">
+                            Ближайший регламент: {nearestOtherReminder.title}
+                          </span>
+                          <span className="font-mono tabular-nums font-black whitespace-nowrap">
+                            {Math.round(
+                              (nearestOtherReminder.last_service_odometer || vehicle.current_odometer) +
+                                (nearestOtherReminder.interval_distance || 15000)
+                            ).toLocaleString('ru-RU')}{' '}
+                            {distanceUnit}
+                          </span>
+                        </div>
                       )}
                     </div>
-                  </div>
 
-                  {/* Nearest scheduled maintenance info */}
-                  {nearestOtherReminder && (
-                    <div className="bg-amber-50/80 border border-amber-300 rounded-lg px-2.5 py-1.5 text-[10px] text-amber-900 flex items-center justify-between">
-                      <span className="font-bold truncate">
-                        📌 Ближайшее регламентное ТО: {nearestOtherReminder.title}
-                      </span>
-                      <span className="font-mono font-black ml-2 whitespace-nowrap">
-                        {Math.round(
-                          (nearestOtherReminder.last_service_odometer || vehicle.current_odometer) +
-                            (nearestOtherReminder.interval_distance || 15000)
-                        ).toLocaleString('ru-RU')}{' '}
-                        {vehicle.distance_unit}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Footer with QR */}
-                  <div className="flex items-center justify-between pt-1 border-t border-slate-200">
-                    <div className="text-[10px] text-slate-600 space-y-0.5 pr-2">
-                      <div className="font-bold text-slate-800">
-                        📱 Онлайн сервисная книжка
+                    {/* Footer with QR */}
+                    <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="text-[11px] font-extrabold text-slate-900">
+                          Онлайн сервисная книжка
+                        </div>
+                        <div className="text-[9.5px] text-slate-500 leading-snug">
+                          Наведите камеру телефона, чтобы открыть полную историю ТО, заправок и шин.
+                        </div>
                       </div>
-                      <div className="text-[9px] text-slate-500">
-                        Отсканируйте камерой для просмотра полной истории ТО
+                      <div className="w-[62px] h-[62px] flex-shrink-0 bg-white border-[1.5px] border-slate-900 rounded-lg p-1 flex items-center justify-center">
+                        <img src={qrSvgUrl} alt="QR" className="w-full h-full object-contain" />
                       </div>
-                    </div>
-
-                    <div className="w-14 h-14 p-1 bg-white border border-slate-300 rounded-lg flex items-center justify-center flex-shrink-0">
-                      <img src={qrSvgUrl} alt="QR" className="w-full h-full object-contain" />
                     </div>
                   </div>
                 </div>
               ) : (
                 /* ========================================================================= */
-                /* OPTION 3: COMPACT STICKER TEMPLATE (90x50 mm) */
+                /* OPTION 2: REDESIGNED COMPACT STICKER (90 x 50 mm)                         */
                 /* ========================================================================= */
-                <div
-                  id="printable-service-sticker"
-                  className="bg-white text-slate-900 p-3.5 rounded-xl border-2 border-dashed border-slate-900 shadow-md space-y-2 font-sans max-w-[340px] mx-auto"
-                >
-                  {/* Compact Header */}
-                  <div className="flex items-center justify-between border-b pb-1.5 border-slate-900">
-                    <span className="text-[11px] font-black uppercase tracking-tight text-slate-900">
-                      ТО • {vehicle.make} {vehicle.model}
-                    </span>
-                    {vehicle.license_plate && (
-                      <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded border border-slate-900 bg-slate-50">
-                        {vehicle.license_plate}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Compact Body */}
-                  <div className="grid grid-cols-3 gap-1.5 items-center">
-                    <div className="col-span-2 space-y-1">
-                      <div>
-                        <span className="text-[8px] uppercase font-bold text-slate-500 block">
-                          СЛЕД. ЗАМЕНА МАСЛА
+                <div className="p-2 flex justify-center">
+                  <div
+                    id="printable-service-sticker"
+                    className="bg-white text-slate-900 rounded-xl border-[1.5px] border-slate-900 shadow-md overflow-hidden w-full max-w-[396px] font-sans"
+                  >
+                    {/* Dark Contrast Header */}
+                    <div className="bg-slate-900 text-white px-3.5 py-2 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`text-xs font-black px-2 py-0.5 rounded font-mono tabular-nums tracking-wide whitespace-nowrap flex-shrink-0 ${
+                            isBwMode ? 'bg-white text-slate-900' : 'bg-blue-600 text-white'
+                          }`}
+                        >
+                          {badgeLabel}
                         </span>
-                        <span className="font-mono font-black text-sm text-blue-800 leading-none">
-                          {Math.round(customNextOdo).toLocaleString('ru-RU')} {vehicle.distance_unit}
+                        <span className="text-xs font-extrabold tracking-tight truncate uppercase">
+                          {vehicle.make} {vehicle.model}
                         </span>
                       </div>
-
-                      <div className="text-[9px] font-bold text-slate-800 truncate" title={customOilSpec}>
-                        {customOilSpec}
-                      </div>
-
-                      {vehicle.track_engine_hours && (
-                        <div className="text-[9px] font-mono text-cyan-800 font-bold">
-                          {Math.round(customNextHours)} м/ч
-                        </div>
+                      {vehicle.license_plate && (
+                        <span className="font-mono tabular-nums text-[11px] font-black px-2 py-0.5 rounded bg-white text-slate-900 border border-slate-300 whitespace-nowrap tracking-wider flex-shrink-0">
+                          {vehicle.license_plate}
+                        </span>
                       )}
                     </div>
 
-                    <div className="w-14 h-14 p-1 bg-white border border-slate-400 rounded flex items-center justify-center justify-self-end flex-shrink-0">
-                      <img src={qrSvgUrl} alt="QR" className="w-full h-full object-contain" />
-                    </div>
-                  </div>
+                    {/* 3 Equal Large KPI Strip */}
+                    <div className="px-3.5 pt-2.5 pb-2">
+                      <div className={`grid gap-1.5 ${showHours ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                        <div
+                          className={`rounded-lg px-2 py-1.5 text-center border ${
+                            isBwMode
+                              ? 'bg-slate-50 border-slate-900'
+                              : 'bg-blue-50 border-blue-200'
+                          }`}
+                        >
+                          <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 leading-tight">
+                            Пробег
+                          </div>
+                          <div
+                            className={`font-mono tabular-nums text-[14.5px] font-black leading-tight mt-0.5 whitespace-nowrap ${
+                              isBwMode ? 'text-slate-900' : 'text-blue-700'
+                            }`}
+                          >
+                            {formattedOdo}
+                            <span className="text-[9.5px] font-bold ml-0.5">{distanceUnit}</span>
+                          </div>
+                        </div>
 
-                  {/* Compact Footer */}
-                  <div className="border-t pt-1 border-slate-200 flex items-center justify-between text-[8px] text-slate-500 font-medium">
-                    <span>{customServiceCenter}</span>
-                    <span>{new Date(customNextDate).toLocaleDateString('ru-RU')}</span>
+                        {showHours && (
+                          <div
+                            className={`rounded-lg px-2 py-1.5 text-center border ${
+                              isBwMode
+                                ? 'bg-slate-50 border-slate-900'
+                                : 'bg-cyan-50 border-cyan-200'
+                            }`}
+                          >
+                            <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 leading-tight">
+                              Моточасы
+                            </div>
+                            <div
+                              className={`font-mono tabular-nums text-[14.5px] font-black leading-tight mt-0.5 whitespace-nowrap ${
+                                isBwMode ? 'text-slate-900' : 'text-cyan-700'
+                              }`}
+                            >
+                              {formattedHours}
+                              <span className="text-[9.5px] font-bold ml-0.5">м/ч</span>
+                            </div>
+                          </div>
+                        )}
+
+                        <div
+                          className={`rounded-lg px-2 py-1.5 text-center border ${
+                            isBwMode
+                              ? 'bg-slate-50 border-slate-900'
+                              : 'bg-slate-50 border-slate-300'
+                          }`}
+                        >
+                          <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 leading-tight">
+                            До даты
+                          </div>
+                          <div className="font-mono tabular-nums text-[13px] font-black text-slate-900 leading-tight mt-0.5 whitespace-nowrap">
+                            {formattedDate}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Full-width Oil Name (NO truncate!) + QR */}
+                    <div className="px-3.5 pb-2.5 flex items-stretch gap-2.5">
+                      <div
+                        className={`flex-1 min-w-0 rounded-lg px-2.5 py-1.5 flex flex-col justify-between border ${
+                          isBwMode
+                            ? 'bg-white border-slate-900'
+                            : 'bg-slate-50 border-slate-300'
+                        }`}
+                      >
+                        <div>
+                          <div className="text-[8.5px] font-extrabold uppercase tracking-wider text-slate-500 leading-none">
+                            Масло ДВС и спецификация
+                          </div>
+                          <div className="text-[11.5px] font-extrabold text-slate-900 leading-[1.28] mt-1 break-words">
+                            {customOilSpec || 'По регламенту ТО'}
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between text-[9px] text-slate-500 font-semibold mt-1 pt-1 border-t border-slate-200">
+                          <span className="truncate">СТО: {customServiceCenter}</span>
+                          <span className="whitespace-nowrap ml-2">AutoTracker</span>
+                        </div>
+                      </div>
+
+                      <div className="w-[68px] h-[68px] flex-shrink-0 self-center bg-white border-[1.5px] border-slate-900 rounded-lg p-1 flex items-center justify-center">
+                        <img src={qrSvgUrl} alt="QR" className="w-full h-full object-contain" />
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}
 
               {/* Print CTA */}
-              <div className="flex items-center justify-between pt-2">
+              <div className="flex items-center justify-between gap-3 pt-2">
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Подходит для печати на самоклеящейся бумаге или обычном принтере.
+                  Формат {stickerTemplate === 'compact' ? '90×50 мм' : '95×62 мм'} · подходит для самоклеящейся бумаги и термопринтера.
                 </p>
                 <button
+                  type="button"
                   onClick={handlePrintSticker}
                   className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-bold flex items-center space-x-1.5 shadow-md shadow-blue-600/25 transition-all flex-shrink-0"
                 >
                   <Printer className="w-4 h-4" />
-                  <span>Печать наклейки</span>
+                  <span>Печать</span>
                 </button>
               </div>
             </div>
           ) : (
             /* ========================================================================= */
-            /* QR TAB */
+            /* QR TAB                                                                    */
             /* ========================================================================= */
             <div className="space-y-4 text-center">
-              {/* QR Image Box */}
               <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-inner w-56 h-56 mx-auto flex items-center justify-center">
                 <img
                   src={qrSvgUrl}
@@ -699,7 +970,6 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
                 </p>
               </div>
 
-              {/* Action Buttons */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
                 <button
                   onClick={handleCopyLink}
@@ -718,7 +988,6 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
                 </button>
               </div>
 
-              {/* Add reminder to phone calendar */}
               <div className="bg-gradient-to-r from-amber-500/10 via-amber-500/15 to-brand-500/10 border border-amber-500/25 rounded-2xl p-3.5 text-left flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div>
                   <div className="text-xs font-bold text-amber-800 dark:text-amber-300 flex items-center space-x-1.5">
@@ -726,7 +995,7 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
                     <span>Напоминание о замене масла</span>
                   </div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-                    Добавить событие следующего ТО ({Math.round(customNextOdo).toLocaleString('ru-RU')} {vehicle.distance_unit}) в календарь смартфона (Apple / Google / Outlook)
+                    Добавить событие следующего ТО ({formattedOdo} {distanceUnit}) в календарь смартфона (Apple / Google / Outlook)
                   </div>
                 </div>
 

@@ -7,7 +7,7 @@ WORKDIR /frontend
 
 # Cache npm dependencies
 COPY frontend/package.json frontend/package-lock.json* ./
-RUN npm ci --prefer-offline --no-audit || npm install
+RUN npm ci --prefer-offline --no-audit
 
 # Copy frontend source and compile static bundle
 COPY frontend/ ./

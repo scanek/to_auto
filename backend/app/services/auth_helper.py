@@ -5,7 +5,7 @@ from sqlalchemy import select, or_
 from sqlalchemy.orm import selectinload
 from app.models.user import User, UserRole
 from app.models.vehicle import Vehicle
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, parse_user_id_from_sub, is_token_version_valid
 
 async def verify_vehicle_access(
     db: AsyncSession,
@@ -74,12 +74,18 @@ async def resolve_user_from_header_or_query(
         return None
 
     payload = decode_access_token(token)
-    if not payload or not payload.get("sub"):
+    if not payload:
+        return None
+
+    user_id = parse_user_id_from_sub(payload.get("sub"))
+    if user_id is None:
         return None
 
     try:
-        user_id = int(payload["sub"])
         res = await db.execute(select(User).where(User.id == user_id, User.is_active == True))
-        return res.scalar_one_or_none()
+        user = res.scalar_one_or_none()
+        if user and is_token_version_valid(payload, user):
+            return user
+        return None
     except Exception:
         return None

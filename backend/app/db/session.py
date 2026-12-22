@@ -51,6 +51,7 @@ async def auto_migrate_sqlite(conn):
     # Columns to check and add
     column_migrations = {
         "users": [
+            ("token_version", "INTEGER DEFAULT 0"),
             ("telegram_chat_id", "VARCHAR(100)"),
             ("telegram_username", "VARCHAR(100)"),
             ("telegram_auth_token", "VARCHAR(100)"),

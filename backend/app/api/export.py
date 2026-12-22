@@ -12,7 +12,7 @@ from app.services.pdf_service import generate_service_booklet_html
 from app.services.excel_service import generate_vehicle_excel
 from app.services.analytics_service import compute_vehicle_analytics
 from app.services.auth_helper import verify_vehicle_access
-from app.core.security import get_current_user, get_optional_current_user, create_access_token, decode_access_token
+from app.core.security import get_current_user, get_optional_current_user, create_access_token, decode_access_token, parse_user_id_from_sub, is_token_version_valid
 
 router = APIRouter(prefix="/export", tags=["Export"])
 
@@ -28,7 +28,7 @@ async def create_download_ticket(
     """
     await verify_vehicle_access(db, vehicle_id, current_user, require_owner=False)
     ticket = create_access_token(
-        data={"sub": str(current_user.id), "vid": vehicle_id, "scope": "download_ticket"},
+        data={"sub": str(current_user.id), "vid": vehicle_id, "scope": "download_ticket", "tv": int(current_user.token_version or 0)},
         expires_delta=datetime.timedelta(seconds=60)
     )
     return {"ticket": ticket, "expires_in": 60}
@@ -43,24 +43,33 @@ async def resolve_user_for_export(
     """Resolves user from Header, single-use ticket, or token and checks vehicle access."""
     user = None
     
+    async def _load_user_from_payload(payload: Optional[dict]) -> Optional[User]:
+        if not payload:
+            return None
+        uid = parse_user_id_from_sub(payload.get("sub"))
+        if uid is None:
+            return None
+        candidate = await db.scalar(select(User).where(User.id == uid))
+        if candidate and candidate.is_active and is_token_version_valid(payload, candidate):
+            return candidate
+        return None
+
     # 1. Bearer Header (Highest Priority & Best Practice)
     if authorization and authorization.startswith("Bearer "):
-        raw_token = authorization.split(" ")[1]
+        raw_token = authorization[7:].strip()
         payload = decode_access_token(raw_token)
-        if payload and "sub" in payload:
-            user = await db.scalar(select(User).where(User.id == int(payload["sub"])))
-            
-    # 2. Short-lived single-use Download Ticket
+        user = await _load_user_from_payload(payload)
+
+    # 2. Short-lived Download Ticket
     elif ticket:
         payload = decode_access_token(ticket)
         if payload and payload.get("scope") == "download_ticket" and payload.get("vid") == vehicle_id:
-            user = await db.scalar(select(User).where(User.id == int(payload["sub"])))
-            
+            user = await _load_user_from_payload(payload)
+
     # 3. Fallback token (Legacy)
     elif token:
         payload = decode_access_token(token)
-        if payload and "sub" in payload:
-            user = await db.scalar(select(User).where(User.id == int(payload["sub"])))
+        user = await _load_user_from_payload(payload)
             
     vehicle = await verify_vehicle_access(db, vehicle_id, user, require_owner=False)
     return user, vehicle

@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   autotracker:
     image: ghcr.io/scanek/to_auto:latest

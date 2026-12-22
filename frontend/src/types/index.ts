@@ -238,6 +238,8 @@ export interface TyreSet {
   quantity: number;
   price_per_unit: number;
   total_price: number;
+  service_cost?: number;
+  storage_cost?: number;
   last_rotation_km?: number | null;
   rotation_interval_km?: number;
   is_directional?: boolean;

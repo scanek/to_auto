@@ -1,5 +1,6 @@
 from fastapi import Request
 from app.core.rate_limiter import limiter, get_client_ip
+import logging
 import os
 import json
 from typing import Optional
@@ -36,6 +37,7 @@ from app.core.security import (
     get_optional_current_user,
 )
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 ALLOW_REGISTRATION = os.getenv("ALLOW_REGISTRATION", "true").lower() in ("true", "1", "yes")
@@ -86,6 +88,11 @@ async def register(request: Request, payload: UserCreate, db: AsyncSession = Dep
 
     # Check if username exists
     username_clean = payload.username.strip().lower()
+    if username_clean.isdigit():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Логин не может состоять только из цифр",
+        )
     existing_user_res = await db.execute(
         select(User).where(func.lower(User.username) == username_clean)
     )
@@ -132,7 +139,7 @@ async def register(request: Request, payload: UserCreate, db: AsyncSession = Dep
             await db.commit()
 
     # Generate JWT token
-    token = create_access_token({"sub": str(user.id), "username": user.username, "role": user.role.value})
+    token = create_access_token({"sub": str(user.id), "username": user.username, "role": user.role.value, "tv": int(user.token_version or 0)})
 
     return TokenResponse(
         access_token=token,
@@ -171,7 +178,7 @@ async def login(request: Request, payload: UserLogin, db: AsyncSession = Depends
             detail="Аккаунт деактивирован. Обратитесь к администратору",
         )
 
-    token = create_access_token({"sub": str(user.id), "username": user.username, "role": user.role.value})
+    token = create_access_token({"sub": str(user.id), "username": user.username, "role": user.role.value, "tv": int(user.token_version or 0)})
 
     return TokenResponse(
         access_token=token,
@@ -194,9 +201,20 @@ async def change_password(
         )
 
     current_user.hashed_password = get_password_hash(payload.new_password)
+    current_user.token_version = int(current_user.token_version or 0) + 1
     await db.commit()
 
-    return {"message": "Пароль успешно изменен"}
+    new_token = create_access_token({
+        "sub": str(current_user.id),
+        "username": current_user.username,
+        "role": current_user.role.value,
+        "tv": int(current_user.token_version),
+    })
+    return {
+        "message": "Пароль успешно изменен",
+        "access_token": new_token,
+        "token_type": "bearer",
+    }
 
 @router.delete("/me")
 async def delete_me(
@@ -404,18 +422,16 @@ async def forgot_password(
         )
     )
     user = res.scalar_one_or_none()
-    if not user:
-        # Prevent user enumeration / timing attacks while being informative
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Пользователь с таким логином или Email не найден",
-        )
+    generic_forgot_response = ForgotPasswordResponse(
+        status="success",
+        channel="telegram",
+        message="Если аккаунт существует и к нему привязан Telegram-бот, проверочный 6-значный код отправлен. Если бот не привязан — обратитесь к администратору системы.",
+        bot_url=None,
+        masked_destination=None,
+    )
 
-    if not user.telegram_chat_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="К вашему аккаунту не привязан Telegram-бот. Для безопасного восстановления пароля обратитесь к администратору системы.",
-        )
+    if not user or not user.telegram_chat_id:
+        return generic_forgot_response
 
     # Generate 6-digit numeric OTP and secure token
     code = f"{secrets.randbelow(900000) + 100000}"
@@ -457,23 +473,21 @@ async def forgot_password(
     try:
         sent = await TelegramService.send_message(user.telegram_chat_id, tg_msg)
         if not sent:
-            log.warning(f"Failed to send reset code to telegram_chat_id={user.telegram_chat_id}")
+            log.warning("Failed to send reset code to telegram_chat_id=%s", user.telegram_chat_id)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Не удалось отправить код в Telegram-бот. Проверьте, не заблокирован ли бот, или обратитесь к администратору.",
+            )
+    except HTTPException:
+        raise
     except Exception as e:
-        log.error(f"TelegramService.send_message exception: {e}")
+        log.error("TelegramService.send_message exception: %s", e)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Ошибка отправки кода в Telegram-бот. Проверьте, не заблокирован ли бот, или обратитесь к администратору.",
         )
 
-    masked_dest = f"@{user.telegram_username}" if user.telegram_username else "Telegram-бот"
-
-    return ForgotPasswordResponse(
-        status="success",
-        channel="telegram",
-        message=f"Проверочный 6-значный код отправлен в ваш личный Telegram ({masked_dest}).",
-        bot_url=None,
-        masked_destination=masked_dest,
-    )
+    return generic_forgot_response
 
 
 @router.post("/reset-password", response_model=TokenResponse)
@@ -558,8 +572,9 @@ async def reset_password(
             detail="Пароль должен содержать не менее 4 символов",
         )
 
-    # Set new password
+    # Set new password and revoke all previous tokens
     user.hashed_password = get_password_hash(new_pass)
+    user.token_version = int(user.token_version or 0) + 1
     reset_req.is_used = True
     await db.commit()
 
@@ -575,9 +590,14 @@ async def reset_password(
         except Exception:
             pass
 
-    # Automatically issue access token
+    # Automatically issue access token (sub must be numeric user.id string!)
     access_token = create_access_token(
-        data={"sub": user.username, "role": user.role.value}
+        data={
+            "sub": str(user.id),
+            "username": user.username,
+            "role": user.role.value,
+            "tv": int(user.token_version or 0),
+        }
     )
     return TokenResponse(
         access_token=access_token,
@@ -653,6 +673,7 @@ async def admin_reset_password(
         )
 
     target_user.hashed_password = get_password_hash(new_pass)
+    target_user.token_version = int(target_user.token_version or 0) + 1
     await db.commit()
 
     if target_user.telegram_chat_id:

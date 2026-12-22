@@ -1,7 +1,7 @@
 import os
 import datetime
 import bcrypt
-from typing import Optional
+from typing import Optional, Any
 import jwt
 from fastapi import Header, HTTPException, status, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +12,7 @@ from app.models.user import User, UserRole
 import secrets
 from app.core.config import DATA_DIR
 
+
 def _get_or_create_jwt_secret() -> str:
     """
     Retrieves SECRET_KEY from environment or securely generates and persists
@@ -21,7 +22,7 @@ def _get_or_create_jwt_secret() -> str:
     env_secret = os.getenv("SECRET_KEY")
     if env_secret and len(env_secret.strip()) >= 32:
         return env_secret.strip()
-    
+
     secret_file = DATA_DIR / ".jwt_secret"
     if secret_file.exists():
         try:
@@ -30,7 +31,7 @@ def _get_or_create_jwt_secret() -> str:
                 return stored
         except Exception:
             pass
-            
+
     # Generate new cryptographically strong random token
     new_secret = secrets.token_urlsafe(64)
     try:
@@ -39,10 +40,39 @@ def _get_or_create_jwt_secret() -> str:
         print(f"Warning: Could not persist JWT secret to {secret_file}: {e}")
     return new_secret
 
+
 # Secret key and JWT config
 SECRET_KEY = _get_or_create_jwt_secret()
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_DAYS = int(os.getenv("ACCESS_TOKEN_EXPIRE_DAYS", "30"))
+
+
+def parse_user_id_from_sub(sub: Any) -> Optional[int]:
+    """Safely parses a positive integer user ID from a JWT 'sub' claim."""
+    if isinstance(sub, bool) or sub is None:
+        return None
+    if isinstance(sub, int):
+        return sub if sub > 0 else None
+    if isinstance(sub, str):
+        stripped = sub.strip()
+        if not stripped.isdigit():
+            return None
+        value = int(stripped)
+        return value if value > 0 else None
+    return None
+
+
+def is_token_version_valid(payload: dict, user: User) -> bool:
+    """Validates token version claim ('tv') against the user's current token_version."""
+    expected_version = int(getattr(user, "token_version", 0) or 0)
+    token_version = payload.get("tv", 0)
+    if isinstance(token_version, bool):
+        return False
+    try:
+        return int(token_version) == expected_version
+    except (TypeError, ValueError):
+        return False
+
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     try:
@@ -57,6 +87,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     except Exception:
         return False
 
+
 def get_password_hash(password: str) -> str:
     password_bytes = password.encode("utf-8")
     if len(password_bytes) > 72:
@@ -65,15 +96,18 @@ def get_password_hash(password: str) -> str:
     hashed = bcrypt.hashpw(password_bytes, salt)
     return hashed.decode("utf-8")
 
+
 def create_access_token(data: dict, expires_delta: Optional[datetime.timedelta] = None) -> str:
     to_encode = data.copy()
+    now = datetime.datetime.now(datetime.timezone.utc)
     if expires_delta:
-        expire = datetime.datetime.utcnow() + expires_delta
+        expire = now + expires_delta
     else:
-        expire = datetime.datetime.utcnow() + datetime.timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS)
-    to_encode.update({"exp": expire, "iat": datetime.datetime.utcnow()})
+        expire = now + datetime.timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS)
+    to_encode.update({"exp": expire, "iat": now})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
+
 
 def decode_access_token(token: str) -> Optional[dict]:
     try:
@@ -81,6 +115,7 @@ def decode_access_token(token: str) -> Optional[dict]:
         return payload
     except Exception:
         return None
+
 
 async def get_optional_current_user(
     authorization: Optional[str] = Header(None),
@@ -91,23 +126,24 @@ async def get_optional_current_user(
     token = authorization
     if token.startswith("Bearer "):
         token = token[7:].strip()
-    
+
     payload = decode_access_token(token)
     if not payload:
         return None
-    
-    user_id = payload.get("sub")
-    if not user_id:
+
+    user_id = parse_user_id_from_sub(payload.get("sub"))
+    if user_id is None:
         return None
-    
+
     try:
-        res = await db.execute(select(User).where(User.id == int(user_id)))
+        res = await db.execute(select(User).where(User.id == user_id))
         user = res.scalar_one_or_none()
-        if user and user.is_active:
+        if user and user.is_active and is_token_version_valid(payload, user):
             return user
     except Exception:
         return None
     return None
+
 
 async def get_current_user(
     authorization: Optional[str] = Header(None),
@@ -129,16 +165,17 @@ async def get_current_user(
     if not payload:
         raise credentials_exception
 
-    user_id = payload.get("sub")
-    if not user_id:
+    user_id = parse_user_id_from_sub(payload.get("sub"))
+    if user_id is None:
         raise credentials_exception
 
-    res = await db.execute(select(User).where(User.id == int(user_id)))
+    res = await db.execute(select(User).where(User.id == user_id))
     user = res.scalar_one_or_none()
-    if not user or not user.is_active:
+    if not user or not user.is_active or not is_token_version_valid(payload, user):
         raise credentials_exception
 
     return user
+
 
 async def get_current_admin(
     current_user: User = Depends(get_current_user),
@@ -149,6 +186,7 @@ async def get_current_admin(
             detail="Недостаточно прав. Требуются права администратора",
         )
     return current_user
+
 
 # Alias for backward compatibility / dependency injection
 require_admin = get_current_admin

@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -24,11 +25,11 @@ from app.api import (
     telematics,
     telegram,
     public,
-    ocr,
 )
 from app.services.telematics_scheduler import start_telematics_background_worker
 from app.services.telegram_service import start_telegram_bot_worker
 import asyncio
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -41,6 +42,7 @@ async def lifespan(app: FastAPI):
     scheduler_task.cancel()
     telegram_task.cancel()
 
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
@@ -50,11 +52,12 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.ENABLE_DOCS else None,
 )
 
-# CORS
+# CORS: never pair wildcard origin with allow_credentials=True
+_cors_allow_credentials = "*" not in settings.BACKEND_CORS_ORIGINS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.BACKEND_CORS_ORIGINS,
-    allow_credentials=True,
+    allow_credentials=_cors_allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -79,19 +82,46 @@ app.include_router(backup.router, prefix=api_v1_prefix)
 app.include_router(telematics.router, prefix=api_v1_prefix)
 app.include_router(telegram.router, prefix=api_v1_prefix)
 app.include_router(public.router, prefix=api_v1_prefix)
-app.include_router(ocr.router, prefix=api_v1_prefix)
+
 
 @app.get("/health", tags=["Health"])
 async def health_check():
     return {"status": "ok", "app": settings.PROJECT_NAME, "version": settings.VERSION}
 
+
 # Serve Frontend static build if exists
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+STATIC_ROOT = STATIC_DIR.resolve()
 NO_CACHE_HEADERS = {
     "Cache-Control": "no-cache, no-store, must-revalidate",
     "Pragma": "no-cache",
     "Expires": "0",
 }
+IMMUTABLE_CACHE_HEADERS = {
+    "Cache-Control": "public, max-age=31536000, immutable",
+}
+
+
+def _resolve_static_path(relative_path: str) -> Optional[Path]:
+    """
+    Safely resolves a user-supplied path inside STATIC_ROOT.
+    Returns None if the path contains traversal attempts or escapes STATIC_ROOT.
+    """
+    if not relative_path or "\x00" in relative_path:
+        return None
+    normalized = relative_path.replace("\\", "/")
+    if normalized.startswith("/"):
+        return None
+    if ".." in normalized.split("/"):
+        return None
+    try:
+        candidate = (STATIC_ROOT / normalized).resolve()
+    except (OSError, ValueError):
+        return None
+    if not candidate.is_relative_to(STATIC_ROOT):
+        return None
+    return candidate
+
 
 if STATIC_DIR.exists():
     @app.get("/{full_path:path}")
@@ -99,6 +129,7 @@ if STATIC_DIR.exists():
         # 0. Do NOT catch unmatched API or Docs routes with HTML! Return standard 404 JSON.
         if (
             full_path.startswith("api/")
+            or full_path == "api"
             or full_path.startswith("docs")
             or full_path.startswith("redoc")
             or full_path.startswith("openapi.json")
@@ -107,37 +138,37 @@ if STATIC_DIR.exists():
 
         # 1. Root or index.html
         if not full_path or full_path == "index.html":
-            index_path = STATIC_DIR / "index.html"
-            if index_path.exists():
+            index_path = _resolve_static_path("index.html")
+            if index_path and index_path.is_file():
                 return FileResponse(index_path, headers=NO_CACHE_HEADERS)
+            raise HTTPException(status_code=404, detail="Not found")
 
-        # 2. Service Worker or manifest
+        # 2. Reject any path traversal or invalid path outright
+        candidate = _resolve_static_path(full_path)
+        if candidate is None:
+            raise HTTPException(status_code=404, detail="Not found")
+
+        # 3. Service Worker or manifest (no-cache)
         if full_path in ("sw.js", "manifest.json"):
-            target_path = STATIC_DIR / full_path
-            if target_path.exists():
-                return FileResponse(target_path, headers=NO_CACHE_HEADERS)
+            if candidate.is_file():
+                return FileResponse(candidate, headers=NO_CACHE_HEADERS)
+            raise HTTPException(status_code=404, detail="Not found")
 
-        # 3. Direct static file match
-        file_path = STATIC_DIR / full_path
-        if file_path.exists() and file_path.is_file():
-            # For assets (hashed CSS/JS/images), allow browser caching
-            return FileResponse(file_path)
+        # 4. Direct static file match inside STATIC_ROOT
+        if candidate.is_file():
+            headers = IMMUTABLE_CACHE_HEADERS if full_path.startswith("assets/") else None
+            return FileResponse(candidate, headers=headers)
 
-        # 4. Fallback for outdated hashed assets: if client requested old JS/CSS, serve the latest matching asset
+        # 5. Missing asset files must return 404 (never fall back to random hashed bundles or HTML)
         if full_path.startswith("assets/"):
-            assets_dir = STATIC_DIR / "assets"
-            if assets_dir.exists():
-                if full_path.endswith(".js"):
-                    js_files = list(assets_dir.glob("index-*.js"))
-                    if js_files:
-                        return FileResponse(js_files[0], headers=NO_CACHE_HEADERS)
-                elif full_path.endswith(".css"):
-                    css_files = list(assets_dir.glob("index-*.css"))
-                    if css_files:
-                        return FileResponse(css_files[0], headers=NO_CACHE_HEADERS)
+            raise HTTPException(status_code=404, detail="Asset not found")
 
-        # 5. Default SPA fallback
-        index_path = STATIC_DIR / "index.html"
-        if index_path.exists():
+        # 6. Default SPA fallback for client-side navigation routes only (no file extension)
+        last_segment = full_path.rsplit("/", 1)[-1]
+        if "." in last_segment:
+            raise HTTPException(status_code=404, detail="Not found")
+
+        index_path = _resolve_static_path("index.html")
+        if index_path and index_path.is_file():
             return FileResponse(index_path, headers=NO_CACHE_HEADERS)
-        return FileResponse(file_path)
+        raise HTTPException(status_code=404, detail="Not found")

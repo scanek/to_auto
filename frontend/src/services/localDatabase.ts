@@ -654,17 +654,30 @@ class LocalDatabaseEngine {
     return updated;
   }
 
-  public async activateTyreSet(id: number, mileage?: number): Promise<TyreSet> {
+  public async activateTyreSet(id: number, mileageOrPayload?: TyreActivatePayload | number): Promise<TyreSet> {
+    const payload: TyreActivatePayload = typeof mileageOrPayload === 'number'
+      ? { install_mileage: mileageOrPayload }
+      : (mileageOrPayload || {});
     const all = await this.getAllFromStore<TyreSet>(STORES.TYRES);
     const target = all.find((t) => Number(t.id) === Number(id));
     if (!target) throw new Error('Комплект шин не найден');
 
     for (const t of all) {
       if (Number(t.vehicle_id) === Number(target.vehicle_id)) {
+        const isCurrent = Number(t.id) === Number(id);
         await this.updateTyreSet(t.id, {
-          is_active: Number(t.id) === Number(id),
-          ...(Number(t.id) === Number(id) && mileage !== undefined
-            ? { install_mileage: mileage, install_date: new Date().toISOString() }
+          is_active: isCurrent,
+          ...(isCurrent
+            ? {
+                install_mileage:
+                  payload.install_mileage !== undefined && payload.install_mileage !== null
+                    ? payload.install_mileage
+                    : t.install_mileage,
+                install_date: payload.install_date || new Date().toISOString(),
+                ...(payload.service_cost !== undefined ? { service_cost: payload.service_cost } : {}),
+                ...(payload.storage_cost !== undefined ? { storage_cost: payload.storage_cost } : {}),
+                ...(payload.tread_depth_mm !== undefined ? { tread_depth_mm: payload.tread_depth_mm } : {}),
+              }
             : {}),
         });
       }

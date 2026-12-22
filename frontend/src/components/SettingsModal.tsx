@@ -38,7 +38,7 @@ import {
   BarChart2,
 } from 'lucide-react';
 import { User, AdminUser, Vehicle, TelegramBotConfig, TrafficStats } from '../types';
-import { api, removeAuthToken } from '../services/api';
+import { api, removeAuthToken, setAuthToken } from '../services/api';
 import { localDB } from '../services/localDatabase';
 
 interface SettingsModalProps {
@@ -419,6 +419,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setPasswordMsg(null);
     try {
       const res = await api.changePassword({ old_password: oldPassword, new_password: newPassword });
+      if (res.access_token) {
+        setAuthToken(res.access_token);
+      }
       setPasswordMsg({ text: res.message || 'Пароль успешно изменен', type: 'success' });
       setOldPassword('');
       setNewPassword('');

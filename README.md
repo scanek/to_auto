@@ -2,7 +2,7 @@
 
 > **Современное, быстрое и полностью бесплатное веб- и мобильное PWA-приложение для комплексного учета технического обслуживания (ТО), заправок, расходов, колес и дисков, страховок, моточасов, телематики StarLine, а также интерактивная База Знаний с электросхемами, блоками предохранителей, сервисными калибровками и сканером ошибок DTC.**
 
-[![GitHub Release](https://img.shields.io/badge/release-v3.5.0-emerald.svg)](https://github.com/scanek/to_auto/releases)
+[![GitHub Release](https://img.shields.io/badge/release-v3.7.2-emerald.svg)](https://github.com/scanek/to_auto/releases)
 [![License](https://img.shields.io/badge/license-Personal%20Free-blue.svg)](LICENSE)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED.svg)](docker-compose.yml)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)](https://fastapi.tiangolo.com)
@@ -10,7 +10,7 @@
 
 * **Автор проекта:** Александр Щеголев ([@scanek](https://github.com/scanek))
 * **Официальный репозиторий:** [https://github.com/scanek/to_auto](https://github.com/scanek/to_auto)
-* **Текущая версия:** **v3.5.0 (Customizable Modular Workspace & Changan Workshop Intelligence)**
+* **Текущая версия:** **v3.7.2 (Customizable Modular Workspace & Changan Workshop Intelligence)**
 
 ---
 

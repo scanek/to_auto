@@ -247,7 +247,7 @@ export const api = {
       body: JSON.stringify(data),
     }),
   changePassword: (data: { old_password: string; new_password: string }) =>
-    request<{ message: string }>(`${API_BASE}/auth/change-password`, {
+    request<{ message: string; access_token?: string; token_type?: string }>(`${API_BASE}/auth/change-password`, {
       method: 'POST',
       body: JSON.stringify(data),
     }),
@@ -751,7 +751,7 @@ export const api = {
     const mileage = payload.install_mileage;
     const qs = mileage !== undefined && mileage !== null ? `?mileage=${encodeURIComponent(String(mileage))}` : '';
     if (localDB.isStandalone()) {
-      return localDB.activateTyreSet(id, mileage);
+      return localDB.activateTyreSet(id, payload);
     }
     const res = await request<TyreSet>(
       `${API_BASE}/tyres/${id}/activate${qs}`,
@@ -762,10 +762,10 @@ export const api = {
       {
         description: `Смена комплекта шин #${id}`,
         entityType: 'tyre',
-        fallbackMock: () => localDB.activateTyreSet(id, mileage),
+        fallbackMock: () => localDB.activateTyreSet(id, payload),
       }
     );
-    await localDB.activateTyreSet(id, mileage).catch(() => {});
+    await localDB.activateTyreSet(id, payload).catch(() => {});
     return res;
   },
   rotateTyreSet: async (id: number, payload: TyreRotatePayload) => {
@@ -1223,30 +1223,6 @@ export const api = {
     request<{ message: string; bot_username: string }>(`${API_BASE}/telegram/bot-config`, {
       method: 'DELETE',
     }),
-
-  scanReceipt: async (file: File, apiKey?: string, vehicleId?: number) => {
-    const formData = new FormData();
-    formData.append('file', file);
-    if (apiKey) formData.append('api_key', apiKey);
-    if (vehicleId) formData.append('vehicle_id', String(vehicleId));
-
-    const token = getAuthToken();
-    const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const res = await fetch(`${API_BASE}/ocr/scan`, {
-      method: 'POST',
-      headers,
-      body: formData,
-    });
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: 'Ошибка распознавания документа' }));
-      throw new Error(err.detail || 'Не удалось распознать документ');
-    }
-
-    return res.json() as Promise<{ success: boolean; data: any }>;
-  },
 
   recordHit: (path: string = '/') =>
     request<{ status: string }>(`${API_BASE}/analytics/hit`, {

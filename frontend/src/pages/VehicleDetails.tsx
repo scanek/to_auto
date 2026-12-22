@@ -98,6 +98,7 @@ import {
   DocumentNote,
   VehicleAnalytics,
   TyreSet,
+  TyreActivatePayload,
   VehicleConsumable,
 } from '../types';
 import { api } from '../services/api';
@@ -454,22 +455,30 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
     }
   };
 
-  const handleActivateTyre = async (id: number) => {
-    try {
-      await api.activateTyreSet(id, vehicle.current_odometer);
-      await loadData();
-    } catch (err) {
-      alert('Ошибка активации комплекта шин');
-    }
+  const handleOpenSwapModal = (target: TyreSet) => {
+    setSwappingTyre(target);
+    setIsSwapModalOpen(true);
   };
 
-  const handleSeasonSwap = async (targetSeason: 'summer' | 'winter') => {
+  const handleSeasonSwap = (targetSeason: 'summer' | 'winter') => {
     const target = Array.isArray(tyres) ? tyres.find((t) => t?.season === targetSeason) : undefined;
     if (!target) {
       alert(`Комплект ${targetSeason === 'summer' ? 'летних' : 'зимних'} шин еще не добавлен`);
       return;
     }
-    await handleActivateTyre(target.id);
+    handleOpenSwapModal(target);
+  };
+
+  const handleConfirmTyreSwap = async (payload: TyreActivatePayload) => {
+    if (!swappingTyre) return;
+    try {
+      await api.activateTyreSet(swappingTyre.id, payload);
+      await onRefreshVehicle();
+      await loadData();
+    } catch (err) {
+      console.error(err);
+      throw err;
+    }
   };
 
   const handleDeleteService = async (id: number) => {
@@ -3223,6 +3232,27 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
                                 })()}
                               </div>
                             )}
+
+                            {(t.install_date || (t.service_cost && t.service_cost > 0)) && (
+                              <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-1.5 flex flex-wrap items-center gap-1.5 font-medium bg-slate-50/90 dark:bg-dark-900/90 px-2.5 py-1 rounded-xl border border-slate-200/70 dark:border-dark-750">
+                                {t.install_date && (
+                                  <span className="flex items-center space-x-1">
+                                    <span className="text-brand-500 font-bold">🔄 Смена:</span>
+                                    <span>{new Date(t.install_date).toLocaleDateString('ru-RU')}</span>
+                                  </span>
+                                )}
+                                {t.install_mileage ? (
+                                  <span className="text-slate-400 font-mono text-[10.5px]">
+                                    (на {Math.round(t.install_mileage).toLocaleString('ru-RU')} км)
+                                  </span>
+                                ) : null}
+                                {t.service_cost && t.service_cost > 0 ? (
+                                  <span className="text-emerald-600 dark:text-emerald-400 font-bold font-mono text-[10.5px]">
+                                    • Шиномонтаж: {Math.round(t.service_cost).toLocaleString('ru-RU')} {vehicle.currency || '₽'}
+                                  </span>
+                                ) : null}
+                              </div>
+                            )}
                           </div>
 
                           {isOwner && (
@@ -3388,9 +3418,12 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
                         <div className="flex items-center justify-between pt-2.5 border-t border-slate-200 dark:border-dark-750/70 text-xs">
                           <div className="text-slate-500 dark:text-slate-400 truncate mr-2">
                             {t.storage_location && <span>📍 {t.storage_location}</span>}
-                            {(t.total_price > 0 || (t.rims_price && t.rims_price > 0)) && (
-                              <span className="block font-mono text-brand-600 dark:text-brand-400 font-bold text-[11px]" title={`Шины: ${t.total_price || 0} ${vehicle.currency || '₽'}${t.rims_price ? ` + Диски: ${t.rims_price} ${vehicle.currency || '₽'}` : ''}`}>
-                                Итого: {(t.total_price + (t.rims_price || 0)).toLocaleString('ru-RU')} {vehicle.currency || '₽'}
+                            {(t.total_price > 0 || (t.rims_price && t.rims_price > 0) || (t.service_cost && t.service_cost > 0)) && (
+                              <span
+                                className="block font-mono text-brand-600 dark:text-brand-400 font-bold text-[11px]"
+                                title={`Шины: ${t.total_price || 0} ${vehicle.currency || '₽'}${t.rims_price ? ` + Диски: ${t.rims_price} ${vehicle.currency || '₽'}` : ''}${t.service_cost ? ` + Шиномонтаж: ${t.service_cost} ${vehicle.currency || '₽'}` : ''}`}
+                              >
+                                Итого: {(t.total_price + (t.rims_price || 0) + (t.service_cost || 0)).toLocaleString('ru-RU')} {vehicle.currency || '₽'}
                               </span>
                             )}
                           </div>
@@ -3398,10 +3431,11 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
                           {!t.is_active ? (
                             isOwner ? (
                               <button
-                                onClick={() => handleActivateTyre(t.id)}
-                                className="flex items-center space-x-1 bg-slate-100 dark:bg-dark-800 hover:bg-brand-500 hover:text-white text-slate-700 dark:text-slate-300 px-2.5 py-1 rounded-lg text-xs font-semibold border border-slate-200 dark:border-dark-700 transition-all flex-shrink-0"
+                                type="button"
+                                onClick={() => handleOpenSwapModal(t)}
+                                className="flex items-center space-x-1.5 bg-brand-500/10 hover:bg-brand-500 text-brand-600 dark:text-brand-400 hover:text-white px-2.5 py-1 rounded-xl text-xs font-bold border border-brand-500/20 hover:border-brand-500 transition-all flex-shrink-0 active:scale-95 shadow-2xs"
                               >
-                                <Disc className="w-3.5 h-3.5" />
+                                <TireIcon className="w-3.5 h-3.5" />
                                 <span>На авто</span>
                               </button>
                             ) : null
