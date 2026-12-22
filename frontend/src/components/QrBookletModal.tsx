@@ -14,6 +14,7 @@ import {
 import { Vehicle, MaintenancePlan, ServiceRecord } from '../types';
 import { generateQrUrl, downloadIcsReminder } from '../utils/qrcodeHelper';
 import { useModalA11y } from '../utils/useModalA11y';
+import { RussianLicensePlate } from './RussianLicensePlate';
 
 interface QrBookletModalProps {
   isOpen: boolean;
@@ -673,9 +674,7 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
 
                       <div className="flex-shrink-0 text-right">
                         {vehicle.license_plate && (
-                          <div className="font-mono tabular-nums text-[11px] font-black px-2 py-0.5 rounded border-[1.5px] border-slate-900 bg-slate-50 tracking-wider leading-tight">
-                            {vehicle.license_plate}
-                          </div>
+                          <RussianLicensePlate plate={vehicle.license_plate} size="sm" monochrome={isBwMode} className="shadow-none" />
                         )}
                         <div className="text-[9.5px] font-semibold text-slate-500 mt-1 font-mono tabular-nums whitespace-nowrap">
                           сейчас {formattedCurrentOdo} {distanceUnit}
@@ -834,9 +833,7 @@ export const QrBookletModal: React.FC<QrBookletModalProps> = ({
                         </span>
                       </div>
                       {vehicle.license_plate && (
-                        <span className="font-mono tabular-nums text-[11px] font-black px-2 py-0.5 rounded bg-white text-slate-900 border border-slate-300 whitespace-nowrap tracking-wider flex-shrink-0">
-                          {vehicle.license_plate}
-                        </span>
+                        <RussianLicensePlate plate={vehicle.license_plate} size="xs" monochrome={isBwMode} className="shadow-none" />
                       )}
                     </div>
 

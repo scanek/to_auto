@@ -109,6 +109,7 @@ import { notificationService } from '../services/notificationService';
 import { ProgressBar } from '../components/ProgressBar';
 import { VehicleToolsModal } from '../components/VehicleToolsModal';
 import TireIcon from '../components/TireIcon';
+import { RussianLicensePlate } from '../components/RussianLicensePlate';
 import { getConsumableItemIcon } from '../utils/consumableIcons';
 import { AppearancePrefs, DEFAULT_TAB_ORDER } from '../utils/appearance';
 
@@ -852,10 +853,7 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
                   {vehicle.name || `${vehicle.make} ${vehicle.model}`}
                 </h1>
                 {isOwner && vehicle.license_plate && (
-                  <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-gradient-to-b from-white to-slate-100 dark:from-dark-800 dark:to-dark-900 text-slate-900 dark:text-white font-mono font-black text-xs tracking-wider shadow-sm select-none flex-shrink-0">
-                    <span className="text-[9px] text-slate-400 font-extrabold mr-0.5 tracking-tighter">RUS</span>
-                    <span>{vehicle.license_plate}</span>
-                  </span>
+                  <RussianLicensePlate plate={vehicle.license_plate} size="md" />
                 )}
               </div>
               <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 font-medium">
@@ -1496,11 +1494,8 @@ export const VehicleDetails: React.FC<VehicleDetailsProps> = ({
               <span className="text-sm font-black text-slate-900 dark:text-white truncate text-center">
                 {vehicle.name || `${vehicle.make} ${vehicle.model}`}
               </span>
-              {vehicle.license_plate && (
-                <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-dark-900 text-slate-900 dark:text-white font-mono font-black text-[10px] tracking-wider shadow-2xs flex-shrink-0">
-                  <span className="text-[7.5px] text-slate-400 font-extrabold mr-0.5 tracking-tighter">RUS</span>
-                  <span>{vehicle.license_plate}</span>
-                </span>
+              {isOwner && vehicle.license_plate && (
+                <RussianLicensePlate plate={vehicle.license_plate} size="xs" />
               )}
             </div>
 

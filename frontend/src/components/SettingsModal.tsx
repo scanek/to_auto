@@ -40,6 +40,7 @@ import {
 import { User, AdminUser, Vehicle, TelegramBotConfig, TrafficStats } from '../types';
 import { api, removeAuthToken, setAuthToken } from '../services/api';
 import { localDB } from '../services/localDatabase';
+import { RussianLicensePlate } from './RussianLicensePlate';
 import { AppearancePrefs, DEFAULT_TAB_ORDER, TAB_META, THEME_SKINS, VehicleTabId } from '../utils/appearance';
 
 interface SettingsModalProps {
@@ -1563,8 +1564,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   {v.make} {v.model}
                                 </div>
                                 {v.license_plate && (
-                                  <div className="text-[10px] font-mono text-slate-400">
-                                    {v.license_plate}
+                                  <div className="mt-1">
+                                    <RussianLicensePlate plate={v.license_plate} size="xs" />
                                   </div>
                                 )}
                               </td>

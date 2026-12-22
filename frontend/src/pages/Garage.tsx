@@ -24,6 +24,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { Vehicle } from '../types';
+import { RussianLicensePlate } from '../components/RussianLicensePlate';
 
 interface GarageProps {
   vehicles: Vehicle[];
@@ -359,10 +360,7 @@ export const Garage: React.FC<GarageProps> = ({
                     {/* License Plate & Year Badges */}
                     <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between pointer-events-none">
                       {isOwner && v.license_plate && (
-                        <span className="bg-slate-900/90 dark:bg-dark-950/90 backdrop-blur-md border border-slate-700/80 text-amber-300 font-mono font-black text-xs px-2.5 py-1 rounded-lg shadow-md flex items-center space-x-1">
-                          <span className="text-[9px] text-slate-400 font-extrabold mr-0.5">RUS</span>
-                          <span>{v.license_plate}</span>
-                        </span>
+                        <RussianLicensePlate plate={v.license_plate} size="md" className="shadow-md" />
                       )}
                       {v.year && (
                         <span className="bg-slate-900/90 dark:bg-dark-950/90 backdrop-blur-md border border-slate-700/80 text-white text-xs font-bold px-2.5 py-1 rounded-lg ml-auto shadow-md">
@@ -599,9 +597,7 @@ export const Garage: React.FC<GarageProps> = ({
                     {/* License plate & Year overlay */}
                     <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between">
                       {isOwner && v.license_plate && (
-                        <span className="bg-slate-900/85 dark:bg-dark-950/85 backdrop-blur-md border border-slate-700/80 text-amber-300 text-[11px] font-mono font-black px-2 py-0.5 rounded-md shadow">
-                          {v.license_plate}
-                        </span>
+                        <RussianLicensePlate plate={v.license_plate} size="sm" className="shadow" />
                       )}
                       {v.year && (
                         <span className="bg-slate-900/85 dark:bg-dark-950/85 backdrop-blur-md border border-slate-700/80 text-slate-200 text-xs font-semibold px-2 py-0.5 rounded-md ml-auto">
