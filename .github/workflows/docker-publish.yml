@@ -30,12 +30,16 @@ jobs:
         working-directory: backend
         env:
           DATA_DIR: /tmp/autotracker_smoke_data
+          UPLOAD_DIR: /tmp/autotracker_smoke_data/uploads
+          PRIVATE_DOCS_DIR: /tmp/autotracker_smoke_data/private_docs
         run: python test_smoke.py
 
       - name: Run backend security regression tests
         working-directory: backend
         env:
           DATA_DIR: /tmp/autotracker_security_data
+          UPLOAD_DIR: /tmp/autotracker_security_data/uploads
+          PRIVATE_DOCS_DIR: /tmp/autotracker_security_data/private_docs
         run: pytest test_security_audit.py -v
 
       - name: Set up Node.js

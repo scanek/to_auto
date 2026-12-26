@@ -12,7 +12,8 @@ from unittest.mock import AsyncMock, patch
 if not os.environ.get("DATA_DIR"):
     _tmp_dir = tempfile.mkdtemp(prefix="autotracker_sec_test_")
     os.environ["DATA_DIR"] = _tmp_dir
-    os.environ["UPLOAD_DIR"] = os.path.join(_tmp_dir, "uploads")
+os.environ.setdefault("UPLOAD_DIR", os.path.join(os.environ["DATA_DIR"], "uploads"))
+os.environ.setdefault("PRIVATE_DOCS_DIR", os.path.join(os.environ["DATA_DIR"], "private_docs"))
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -68,7 +69,7 @@ async def _run_all_security_checks():
             files={"file": ("receipt.jpg", fake_img, "image/jpeg")},
         )
         assert r.status_code in (404, 405), f"Expected 404/405 for removed OCR route, got {r.status_code}"
-        upload_dir = Path(os.environ["UPLOAD_DIR"])
+        upload_dir = Path(settings.UPLOAD_DIR)
         assert not list(upload_dir.glob("ocr_*")), "OCR upload must not persist files"
 
         # ------------------------------------------------------------------
